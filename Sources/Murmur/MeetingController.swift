@@ -19,7 +19,7 @@ import MurmurCore
     private unowned let dictation: DictationController
     private let archive: MeetingArchive
     private let microphone = AudioRecorder()
-    private let systemAudio = SystemAudio()
+    private var systemAudio = SystemAudio()
     private let ai = MeetingAI()
     private var includeSystem = false
     private var systemSamples: [Float] = []
@@ -43,13 +43,7 @@ import MurmurCore
         selectedID = meetings.first?.id
         microphone.onChunkAvailable = { [weak self] in Task { @MainActor in self?.drainMicrophone() } }
         microphone.onLevel = { [weak self] value in Task { @MainActor in self?.level = value } }
-        systemAudio.onAvailable = { [weak self] in Task { @MainActor in
-            guard let self else { return }; self.receiveSystem(self.systemAudio.takeSamples())
-        } }
-        systemAudio.onFailure = { [weak self] message in Task { @MainActor in
-            guard let self, self.state == .recording else { return }
-            self.error = message; await self.stop()
-        } }
+
     }
     func create() {
         guard !busy else { selectedID = activeID; return }
@@ -81,12 +75,22 @@ import MurmurCore
         guard let id = activeID else { return }
         selectedID = id; self.includeSystem = includeSystem
         state = .preparing; error = ""; token = UUID(); let current = token
+        let capture = SystemAudio(); systemAudio = capture
+        capture.onAvailable = { [weak self, weak capture] in Task { @MainActor in
+            guard let self, let capture, self.token == current else { return }
+            self.receiveSystem(capture.takeSamples())
+        } }
+        capture.onFailure = { [weak self] message in Task { @MainActor in
+            guard let self, self.token == current, self.state == .recording else { return }
+            self.error = message; await self.stop()
+        } }
         do {
             var granted = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
             if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined { granted = await AVCaptureDevice.requestAccess(for: .audio) }
             guard granted else { throw DictationError.message("Enable Microphone access for Murmur in System Settings.") }
-            if includeSystem { try await systemAudio.start() }
-            guard token == current, state == .preparing else { await systemAudio.stop(); return }
+            guard token == current, state == .preparing else { return }
+            if includeSystem { try await capture.start() }
+            guard token == current, state == .preparing else { await capture.stop(); return }
             systemSamples = []; systemOffset = previousDuration; microphoneOffset = previousDuration
             try microphone.start(device: dictation.store.settings.microphoneID)
             began = Date(); elapsed = previousDuration; state = .recording
@@ -99,13 +103,18 @@ import MurmurCore
                 }
             }
         } catch {
-            await systemAudio.stop(); microphone.cancel(); state = .idle; activeID = nil
+            await capture.stop()
+            guard token == current else { return }
+            microphone.cancel(); state = .idle; activeID = nil
             self.error = includeSystem ? "Could not start meeting capture: \(error.localizedDescription). Allow Murmur in System Settings → Privacy & Security → Screen & System Audio Recording, then restart Murmur. You can also choose In person for microphone-only capture." : error.localizedDescription
         }
     }
     private func drainMicrophone() {
         guard state == .recording || state == .finishing else { return }
-        for chunk in microphone.takePendingChunks() { enqueue(chunk, source: .microphone, offset: microphoneOffset); microphoneOffset += Double(chunk.count) / 16000 }
+        let chunks = microphone.takePendingChunks()
+        let duration = Double(chunks.reduce(0) { $0 + $1.count }) / 16000
+        microphoneOffset = max(previousDuration, previousDuration + Date().timeIntervalSince(began ?? Date()) - duration)
+        for chunk in chunks { enqueue(chunk, source: .microphone, offset: microphoneOffset); microphoneOffset += Double(chunk.count) / 16000 }
     }
     private func receiveSystem(_ samples: [Float]) {
         guard state == .recording || state == .finishing else { return }
@@ -155,11 +164,13 @@ import MurmurCore
             return
         }
         guard state == .recording || state == .preparing else { return }
-        if state == .preparing { token = UUID(); state = .idle; activeID = nil; await systemAudio.stop(); microphone.cancel(); return }
+        if state == .preparing { token = UUID(); state = .idle; activeID = nil; microphone.cancel(); await systemAudio.stop(); return }
         state = .finishing; timer?.cancel()
         elapsed = previousDuration + Date().timeIntervalSince(began ?? Date())
         do {
             let audio = try microphone.finish()
+            let remainingSeconds = Double(audio.samples.count + audio.undrainedChunks.reduce(0) { $0 + $1.count }) / 16000
+            microphoneOffset = max(previousDuration, elapsed - remainingSeconds)
             for chunk in audio.undrainedChunks { enqueue(chunk, source: .microphone, offset: microphoneOffset); microphoneOffset += Double(chunk.count) / 16000 }
             enqueue(audio.samples, source: .microphone, offset: microphoneOffset)
         } catch { /* Silent microphone is valid when only the remote party spoke. */ }

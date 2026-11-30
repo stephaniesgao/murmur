@@ -59,7 +59,7 @@ private let launchLog = Logger(subsystem: "com.steph.murmur", category: "launch"
         }
         controller.onStatusChange = { [weak self] in
             guard let self else { return }; self.overlay.update(phase: self.controller.phase)
-            self.statusItem.button?.image = NSImage(systemSymbolName: self.controller.phase == .recording ? "mic.fill" : "waveform", accessibilityDescription: "Murmur \(self.controller.phase.rawValue)")
+            self.statusItem.button?.image = NSImage(systemSymbolName: self.controller.meetings.state == .recording ? "record.circle.fill" : self.controller.phase == .recording ? "mic.fill" : "waveform", accessibilityDescription: "Murmur \(self.controller.phase.rawValue)")
         }
         meetingStateSubscription = controller.meetings.$state.sink { [weak self] state in
             guard let self else { return }

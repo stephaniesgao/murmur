@@ -1,4 +1,4 @@
-# Murmur 0.4.0 — local Whisper, no API key
+# Murmur 0.5.0 — local dictation and meeting notes
 
 Native macOS menu-bar dictation using a local Whisper model (via the open-source WhisperKit library) and conservative local text cleanup. No account, API key, paid API or cloud transcription. Version 0.3.0 replaces Apple speech recognition, so Dictation and Siri do not need to be turned on.
 
