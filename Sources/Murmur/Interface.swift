@@ -482,10 +482,11 @@ struct LiveWaveform: View {
 // MARK: - Settings window
 
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case setup, dictation, style, shortcuts, snippets, dictionary, privacy
+    case setup, notes, dictation, style, shortcuts, snippets, dictionary, privacy
     var id: Self { self }
     var title: String {
         switch self {
+        case .notes: return "Notes"
         case .setup: return "Setup"
         case .dictation: return "Dictation"
         case .style: return "Style"
@@ -497,6 +498,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     }
     var icon: String {
         switch self {
+        case .notes: return "note.text"
         case .setup: return "checklist"
         case .dictation: return "waveform"
         case .style: return "textformat"
@@ -508,6 +510,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     }
     var blurb: String {
         switch self {
+        case .notes: return "Dictate, search and edit notes saved on this Mac."
         case .setup: return "Download the speech model and allow the permissions Murmur needs. Everything runs on this Mac."
         case .dictation: return "Microphone, language and how much Murmur tidies your text."
         case .style: return "How formal your text reads, based on the app you’re typing in."
@@ -549,18 +552,22 @@ struct SettingsView: View {
         HStack(spacing: 0) {
             sidebar
             Rectangle().fill(Theme.line).frame(width: 1)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(page.title).font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.ink)
-                        Text(page.blurb).font(.system(size: 12.5)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-                    }.padding(.bottom, 4)
-                    content
+            if page == .notes {
+                NotesView(controller: controller, store: store)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(page.title).font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.ink)
+                            Text(page.blurb).font(.system(size: 12.5)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                        }.padding(.bottom, 4)
+                        content
+                    }
+                    .padding(.horizontal, 30).padding(.top, 40).padding(.bottom, 30)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(.horizontal, 30).padding(.top, 40).padding(.bottom, 30)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .id(page)
             }
-            .id(page)
         }
         .frame(width: 780, height: 600)
         .background(Theme.background)
@@ -575,6 +582,7 @@ struct SettingsView: View {
 
     @ViewBuilder private var content: some View {
         switch page {
+        case .notes: EmptyView()
         case .setup: setup
         case .dictation: dictation
         case .style: styleSettings

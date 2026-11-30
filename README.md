@@ -33,7 +33,7 @@ Fn is monitored as a modifier flag through a passive event tap. Murmur does not 
 
 ## Voice notes
 
-Choose **Dictate note** from the Murmur menu bar or the **Notes…** window. Speak, then click the waveform or choose **Stop note**. Murmur applies your selected cleanup mode and saves the result as a new note without typing into the active app. In the Notes window you can search note text, open a note, edit and save it, copy it, or delete it.
+Open **Notes** in the main window sidebar, or choose **Notes…** from the Murmur menu bar. Choose **Dictate note** to record a note. Speak, then click the waveform or choose **Stop note**. Murmur applies your selected cleanup mode and saves the result as a new note without typing into the active app. In the Notes window you can search note text, open a note, edit and save it, copy it, or delete it.
 
 Notes are stored on this Mac in `~/Library/Application Support/Murmur/notes.json`. They are separate from dictation history: disabling history or changing its retention does not delete notes.
 
