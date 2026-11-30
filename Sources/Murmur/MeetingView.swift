@@ -19,13 +19,17 @@ struct NotesView: View {
         _calendar = ObservedObject(wrappedValue: controller.meetings.calendar)
     }
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
+        VStack(spacing: 20) {
+            HStack(alignment: .top, spacing: 12) {
                 if !showsLibrary, !voiceNotes, meetings.selected != nil {
                     Button { showsLibrary = true } label: { Image(systemName: "chevron.left") }
                         .buttonStyle(.plain).accessibilityLabel("All notes")
                 }
-                Text(voiceNotes ? "Voice notes" : "Notes").font(.system(size: 15, weight: .semibold))
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(voiceNotes ? "Voice notes" : "Notes").font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.ink)
+                    Text(voiceNotes ? "Quick thoughts, saved on this Mac." : "A little space for every conversation.")
+                        .font(.system(size: 12.5)).foregroundStyle(Theme.muted)
+                }
                 Spacer()
                 if !showsLibrary, meetings.selected != nil, !voiceNotes {
                     Button {
@@ -34,7 +38,7 @@ struct NotesView: View {
                         .buttonStyle(.plain).disabled(meetings.busy).accessibilityLabel("New note")
                 } else if !voiceNotes {
                     Button("New note") { meetings.newTranscriber(); showsLibrary = true }
-                        .buttonStyle(.borderedProminent).controlSize(.small).disabled(meetings.busy)
+                        .buttonStyle(PillButtonStyle()).disabled(meetings.busy)
                 }
                 if showsLibrary || voiceNotes || meetings.selected == nil {
                 Menu {
@@ -47,7 +51,7 @@ struct NotesView: View {
                 } label: { Image(systemName: "ellipsis") }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Notes options")
                 }
-            }.foregroundStyle(.secondary).padding(.horizontal, 24).padding(.vertical, 18)
+            }.foregroundStyle(Theme.muted).padding(.horizontal, 30).padding(.top, 40)
             if voiceNotes { VoiceNotesView(controller: controller, store: store) }
             else if !showsLibrary, let id = meetings.selectedID, meetings.selected != nil {
                 MeetingDetail(meetings: meetings, dictation: controller, id: id, openAISettings: { showsAISetup = true })
@@ -60,7 +64,7 @@ struct NotesView: View {
                 }.padding(10).background(Theme.warmSoft)
             }
         }
-        .background(Theme.background)
+        .background(Theme.background).foregroundStyle(Theme.ink).tint(Theme.accent)
         .sheet(isPresented: $showsCalendarSetup) { GoogleCalendarSettings(calendar: calendar) }
         .sheet(isPresented: $showsAISetup) {
             VStack(alignment: .leading, spacing: 16) {
@@ -68,7 +72,7 @@ struct NotesView: View {
                 Text("Murmur uses Ollama with a downloaded local model for summaries and questions. Meeting content stays on your Mac. No account or API key is needed.")
                 Text("1. Install and open Ollama.\n2. Download a local model such as llama3.2:3b.\n3. Disable cloud features in Ollama, then refresh here.")
                 Link("Get Ollama", destination: URL(string: "https://ollama.com/download/mac")!)
-                Text(meetings.aiStatus).foregroundStyle(.secondary)
+                Text(meetings.aiStatus).foregroundStyle(Theme.muted)
                 if !meetings.localModels.isEmpty {
                     Picker("Local model", selection: $meetings.model) { ForEach(meetings.localModels, id: \.self) { Text($0).tag($0) } }
                 }
@@ -78,7 +82,7 @@ struct NotesView: View {
                     Spacer()
                     Button("Done") { showsAISetup = false }
                 }
-            }.padding(24).frame(width: 440)
+            }.padding(24).frame(width: 440).foregroundStyle(Theme.ink).background(Theme.background).buttonStyle(PillButtonStyle(prominent: false, compact: true))
             .task { await meetings.refreshModels() }
         }
         .task { await meetings.refreshModels() }
@@ -98,75 +102,96 @@ struct NotesView: View {
             } }
         } catch { meetings.error = "Could not import transcript: \(error.localizedDescription)" }
     }
-    @ViewBuilder private var calendarSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Upcoming meetings").font(.system(size: 14, weight: .semibold))
+    private var calendarSection: some View {
+        Card {
+            HStack(spacing: 10) {
+                Image(systemName: "calendar").foregroundStyle(Theme.accent)
+                Text("Upcoming meetings").font(.system(size: 13, weight: .semibold))
                 Spacer()
-                Button { showsCalendarSetup = true } label: { Image(systemName: calendar.connected ? "calendar.badge.checkmark" : "calendar.badge.plus") }
-                    .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Google Calendar settings")
-            }
+                Button { showsCalendarSetup = true } label: { Image(systemName: "gearshape") }
+                    .buttonStyle(.plain).foregroundStyle(Theme.muted).accessibilityLabel("Google Calendar settings")
+            }.padding(.vertical, 10)
+            CardDivider()
             if !calendar.connected {
-                HStack {
-                    Text("See your Google Calendar meetings here.").font(.system(size: 12)).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Connect Google Calendar") { showsCalendarSetup = true }.font(.system(size: 12))
-                }
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Connect your calendar to find your next conversation.").font(.system(size: 12)).foregroundStyle(Theme.muted)
+                    Button("Connect Google Calendar") { showsCalendarSetup = true }.buttonStyle(PillButtonStyle(prominent: false, compact: true))
+                }.padding(.vertical, 12)
             } else {
-                if calendar.refreshing { ProgressView().controlSize(.small) }
-                if !calendar.message.isEmpty { Text(calendar.message).font(.caption).foregroundStyle(Theme.warm) }
-                if calendar.events.isEmpty && !calendar.refreshing && calendar.message.isEmpty {
-                    Text("No meetings in the next 24 hours.").font(.system(size: 12)).foregroundStyle(.secondary)
+                if calendar.refreshing {
+                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Updating meetings…").font(.system(size: 11)).foregroundStyle(Theme.muted) }.padding(.vertical, 8)
                 }
-                ForEach(Array(calendar.events.prefix(5))) { event in
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(event.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                            Text(event.isCurrent(at: Date()) ? "Happening now" : event.start.formatted(date: .abbreviated, time: .shortened))
-                                .font(.system(size: 11)).foregroundStyle(.secondary)
+                if !calendar.message.isEmpty { Text(calendar.message).font(.system(size: 11)).foregroundStyle(Theme.warm).padding(.vertical, 8) }
+                if calendar.events.isEmpty && !calendar.refreshing && calendar.message.isEmpty {
+                    Text("No meetings in the next 24 hours.").font(.system(size: 12)).foregroundStyle(Theme.muted).padding(.vertical, 12)
+                }
+                if !calendar.events.isEmpty {
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            ForEach(calendar.events) { event in
+                                HStack(spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(event.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                                        Text(event.isCurrent(at: Date()) ? "Happening now" : event.start.formatted(date: .abbreviated, time: .shortened))
+                                            .font(.system(size: 11)).foregroundStyle(Theme.muted)
+                                    }
+                                    Spacer(minLength: 8)
+                                    if let url = event.joinURL {
+                                        Button("Join") { NSWorkspace.shared.open(url) }.buttonStyle(PillButtonStyle(prominent: false, compact: true))
+                                    }
+                                    Button("Start") { meetings.newTranscriber(event: event, startRecording: true) }
+                                        .buttonStyle(PillButtonStyle(compact: true)).disabled(controller.busy || meetings.busy || meetings.aiBusy)
+                                }.padding(.vertical, 10)
+                                if event.id != calendar.events.last?.id { CardDivider() }
+                            }
                         }
-                        Spacer()
-                        Button("Start") { meetings.newTranscriber(event: event, startRecording: true) }
-                            .disabled(controller.busy || meetings.busy || meetings.aiBusy).font(.system(size: 12))
-                        if let url = event.joinURL {
-                            Button("Join") { NSWorkspace.shared.open(url) }.font(.system(size: 12))
-                        }
-                    }.padding(.vertical, 5)
+                    }.frame(height: min(CGFloat(calendar.events.count) * 58, 160))
                 }
             }
-            Divider().opacity(0.5)
         }
     }
     private var library: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 16) {
             calendarSection
-            TextField("Search", text: $search).textFieldStyle(.roundedBorder).accessibilityLabel("Search notes")
-            if meetings.busy {
-                Button("Return to recording") { meetings.selectedID = meetings.activeID; showsLibrary = false }
+            HStack {
+                Text("Your notes").font(.system(size: 13, weight: .semibold))
+                Spacer()
+                if meetings.busy {
+                    Button("Return to recording") { meetings.selectedID = meetings.activeID; showsLibrary = false }
+                        .buttonStyle(PillButtonStyle(prominent: false, compact: true))
+                }
             }
+            NoteSearchField(placeholder: "Search notes", text: $search)
             ScrollView {
-                LazyVStack(spacing: 0) {
+                LazyVStack(spacing: 10) {
                     ForEach(meetings.meetings.filter { $0.matches(search) }) { meeting in
                         Button { meetings.selectedID = meeting.id; showsLibrary = false } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(meeting.title).font(.system(size: 15, weight: .medium)).foregroundStyle(.primary).lineLimit(1)
-                                    Text(meeting.date.formatted(date: .abbreviated, time: .shortened)).font(.system(size: 12)).foregroundStyle(.secondary)
+                            HStack(spacing: 12) {
+                                Image(systemName: "note.text").font(.system(size: 15)).foregroundStyle(Theme.accent)
+                                    .frame(width: 34, height: 34).background(RoundedRectangle(cornerRadius: 8).fill(Theme.chip))
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(meeting.title).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.ink).lineLimit(1)
+                                    Text(meeting.date.formatted(date: .abbreviated, time: .shortened)).font(.system(size: 11)).foregroundStyle(Theme.muted)
                                 }
                                 Spacer()
                                 if meeting.id == meetings.activeID { Circle().fill(Theme.warm).frame(width: 7, height: 7) }
-                                Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(.tertiary)
-                            }.padding(.vertical, 16).contentShape(Rectangle())
+                                Image(systemName: "chevron.right").font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.muted)
+                            }.padding(14).contentShape(RoundedRectangle(cornerRadius: 10))
+                                .background(RoundedRectangle(cornerRadius: 10).fill(Theme.card))
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line, lineWidth: 1))
                         }.buttonStyle(.plain)
-                        Divider().opacity(0.5)
                     }
                     if meetings.meetings.filter({ $0.matches(search) }).isEmpty {
-                        Text(search.isEmpty ? "A little space for your next conversation." : "No notes found")
-                            .font(.system(size: 14)).foregroundStyle(.secondary).padding(.top, 60)
+                        VStack(spacing: 10) {
+                            Image(systemName: "note.text").font(.system(size: 24)).foregroundStyle(Theme.accent)
+                            Text(search.isEmpty ? "Your next conversation starts here." : "No notes found")
+                                .font(.system(size: 13, weight: .medium))
+                            if search.isEmpty { Text("Choose New note to open the transcriber.").font(.system(size: 12)).foregroundStyle(Theme.muted) }
+                        }.frame(maxWidth: .infinity).padding(.vertical, 30)
                     }
-                }
+                }.padding(1)
             }
-        }.padding(.horizontal, 28).padding(.bottom, 20)
+        }.padding(.horizontal, 30).padding(.bottom, 30)
     }
 
 }
@@ -195,9 +220,9 @@ private struct MeetingDetail: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 8) {
                     TextField("Untitled note", text: binding(\.title))
-                        .font(.system(size: 26, weight: .semibold)).textFieldStyle(.plain).accessibilityLabel("Meeting title")
+                        .font(.system(size: 22, weight: .semibold)).textFieldStyle(.plain).accessibilityLabel("Meeting title")
                     Text(meeting.date.formatted(date: .abbreviated, time: .shortened))
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                        .font(.system(size: 12)).foregroundStyle(Theme.muted)
                 }
                 Menu {
                     Picker("Record audio", selection: $callAudio) {
@@ -213,36 +238,29 @@ private struct MeetingDetail: View {
                     Divider()
                     Button("Delete note", role: .destructive) { confirmsDelete = true }
                         .disabled(active || meetings.aiBusy)
-                } label: { Image(systemName: "ellipsis.circle").font(.system(size: 17)).foregroundStyle(.secondary) }
+                } label: { Image(systemName: "ellipsis.circle").font(.system(size: 17)).foregroundStyle(Theme.muted) }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Note options")
             }
-            HStack(spacing: 22) {
-                ForEach(tabs, id: \.self) { item in
-                    Button { tab = item } label: {
-                        VStack(spacing: 10) {
-                            Text(item).font(.system(size: 13, weight: tab == item ? .semibold : .regular))
-                                .foregroundStyle(tab == item ? Color.primary : Color.secondary)
-                            Rectangle().fill(tab == item ? Color.primary : .clear).frame(height: 2)
-                        }.fixedSize(horizontal: true, vertical: false)
-                    }.buttonStyle(.plain)
-                }
-                Spacer()
-            }
+            ChipPicker(options: tabs.map { (value: $0, label: $0) }, selection: $tab)
             Group {
                 switch tab {
                 case "Notes":
-                    TextEditor(text: binding(\.notes)).font(.system(size: 15))
+                    TextEditor(text: binding(\.notes)).font(.system(size: 14)).foregroundStyle(Theme.ink)
                         .accessibilityLabel("My meeting notes").scrollContentBackground(.hidden)
                         .overlay(alignment: .topLeading) {
                             if meeting.notes.isEmpty {
-                                Text("Write a few thoughts…").font(.system(size: 15)).foregroundStyle(.tertiary)
+                                Text("Write a few thoughts…").font(.system(size: 15)).foregroundStyle(Theme.muted.opacity(0.7))
                                     .padding(.top, 8).padding(.leading, 5).allowsHitTesting(false)
                             }
                         }
                 case "Transcript": transcript
                 default: summary
                 }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Theme.card))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line, lineWidth: 1))
             if !meetings.error.isEmpty {
                 Text(meetings.error).font(.system(size: 11)).foregroundStyle(Theme.warm).textSelection(.enabled)
             }
@@ -250,18 +268,20 @@ private struct MeetingDetail: View {
                 recordingControls
                 Spacer()
                 Button { showsChat = true } label: { Label("Ask", systemImage: "sparkle") }
-                    .buttonStyle(.plain).font(.system(size: 13)).foregroundStyle(.secondary)
-            }.padding(.top, 6)
+                    .buttonStyle(.plain).font(.system(size: 13)).foregroundStyle(Theme.muted)
+            }.padding(12)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Theme.card))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line, lineWidth: 1))
         }
-        .padding(.horizontal, 28).padding(.top, 8).padding(.bottom, 22)
-        .foregroundStyle(.primary)
+        .padding(.horizontal, 30).padding(.bottom, 30)
+        .foregroundStyle(Theme.ink)
         .id(id)
         .onAppear { tab = initialTab }
         .sheet(isPresented: $showsChat) {
             VStack(alignment: .leading, spacing: 16) {
                 HStack { Text("Ask this note").font(.headline); Spacer(); Button("Done") { showsChat = false } }
                 chat
-            }.padding(24).frame(width: 460, height: 400)
+            }.padding(24).frame(width: 460, height: 400).foregroundStyle(Theme.ink).background(Theme.background).buttonStyle(PillButtonStyle(prominent: false, compact: true))
         }
         .alert("Delete this meeting permanently?", isPresented: $confirmsDelete) {
             Button("Delete", role: .destructive) { meetings.delete(id) }; Button("Cancel", role: .cancel) {}
@@ -275,12 +295,12 @@ private struct MeetingDetail: View {
             HStack(spacing: 12) {
                 Circle().fill(meetings.state == .recording ? Theme.warm : Color.secondary).frame(width: 6, height: 6)
                 Text(meetings.state == .recording ? duration(meetings.elapsed) : meetings.state == .paused ? "Paused" : "Finishing…")
-                    .font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary)
+                    .font(.system(size: 12)).monospacedDigit().foregroundStyle(Theme.muted)
                 if meetings.state == .recording {
                     Button("Pause") { Task { await meetings.pause() } }.buttonStyle(.plain).font(.system(size: 12))
-                    Button("Stop") { Task { await meetings.stop() } }.buttonStyle(.borderedProminent).controlSize(.small)
+                    Button("Stop") { Task { await meetings.stop() } }.buttonStyle(PillButtonStyle(compact: true))
                 } else if meetings.state == .paused {
-                    Button("Resume") { Task { await meetings.resume() } }.buttonStyle(.borderedProminent).controlSize(.small)
+                    Button("Resume") { Task { await meetings.resume() } }.buttonStyle(PillButtonStyle(compact: true))
                     Button("Finish") { Task { await meetings.stop() } }.buttonStyle(.plain).font(.system(size: 12))
                 }
             }
@@ -288,29 +308,32 @@ private struct MeetingDetail: View {
             Button { Task { await meetings.start(includeSystem: callAudio) } } label: {
                 Label(meeting.segments.isEmpty ? "Start recording" : "Record more", systemImage: "record.circle")
                     .font(.system(size: 13, weight: .medium)).padding(.horizontal, 4).padding(.vertical, 4)
-            }.buttonStyle(.borderedProminent).clipShape(Capsule())
+            }.buttonStyle(PillButtonStyle())
                 .disabled(meetings.busy || meetings.aiBusy || dictation.busy)
                 .help(callAudio ? "Records your microphone and call audio. Let everyone know before recording." : "Records your microphone. Let everyone know before recording.")
         }
     }
     private var transcript: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField("Find in transcript", text: $transcriptQuery).textFieldStyle(.roundedBorder)
+            if !meeting.segments.isEmpty { NoteSearchField(placeholder: "Find in transcript", text: $transcriptQuery) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
                     ForEach(meeting.segments.sorted { $0.start < $1.start }.filter { transcriptQuery.isEmpty || $0.text.localizedStandardContains(transcriptQuery) }) { segment in
                         VStack(alignment: .leading, spacing: 4) {
                             Text("\(segment.timestamp) · \(segment.source.label)").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.accent)
-                            Text(segment.text).font(.system(size: 12)).textSelection(.enabled)
+                            Text(segment.text).font(.system(size: 14)).textSelection(.enabled)
                         }
                     }
                     if meeting.segments.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Image(systemName: "waveform").font(.system(size: 28)).foregroundStyle(Theme.accent)
-                            Text(active ? "Listening to your meeting…" : "Ready to transcribe your meeting").font(.system(size: 17, weight: .semibold))
-                            Text(active ? "The transcript will appear here as people speak." : "Start recording to capture your microphone and call audio. Let everyone know before recording.")
-                                .font(.system(size: 12)).foregroundStyle(.secondary)
-                        }.padding(.top, 30)
+                        VStack(spacing: 12) {
+                            Image(systemName: "waveform").font(.system(size: 24, weight: .medium)).foregroundStyle(Theme.accent)
+                                .frame(width: 54, height: 54).background(RoundedRectangle(cornerRadius: 14).fill(Theme.chip))
+                            Text(active ? "Listening to your meeting…" : "Ready when you are").font(.system(size: 17, weight: .semibold))
+                            Text(active ? "Your transcript will appear here as people speak." : "Start recording and let Murmur take the notes.")
+                                .font(.system(size: 12)).foregroundStyle(Theme.muted)
+                            Label("Only on this Mac", systemImage: "lock").font(.system(size: 11)).foregroundStyle(Theme.muted)
+                        }.frame(maxWidth: .infinity).padding(.vertical, 48)
+
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -325,12 +348,12 @@ private struct MeetingDetail: View {
                 Spacer()
                 Button(meeting.summary.isEmpty ? "Generate" : "Regenerate") {
                     if meeting.summary.isEmpty { meetings.generate(id) } else { confirmsRegenerate = true }
-                }.disabled(meetings.aiBusy || meetings.busy || meetings.model.isEmpty)
+                }.buttonStyle(PillButtonStyle(compact: true)).disabled(meetings.aiBusy || meetings.busy || meetings.model.isEmpty)
             }
             if meetings.aiBusy { aiProgress }
-            if meetings.model.isEmpty { Text("Open Local AI to set up a model for summaries.").font(.caption).foregroundStyle(.secondary) }
-            TextEditor(text: binding(\.summary)).scrollContentBackground(.hidden).accessibilityLabel("Meeting summary").disabled(meetings.aiBusy)
-            Text("Check important details against the transcript.").font(.system(size: 11)).foregroundStyle(.secondary)
+            if meetings.model.isEmpty { Text("Open Local AI to set up a model for summaries.").font(.caption).foregroundStyle(Theme.muted) }
+            TextEditor(text: binding(\.summary)).font(.system(size: 14)).foregroundStyle(Theme.ink).scrollContentBackground(.hidden).accessibilityLabel("Meeting summary").disabled(meetings.aiBusy)
+            Text("Check important details against the transcript.").font(.system(size: 11)).foregroundStyle(Theme.muted)
         }
     }
     private var chat: some View {
@@ -338,7 +361,7 @@ private struct MeetingDetail: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if meeting.messages.isEmpty {
-                        Text("Ask about decisions, next steps or something you missed. Answers use this meeting’s transcript and your notes.").font(.caption).foregroundStyle(.secondary)
+                        Text("Ask about decisions, next steps or something you missed. Answers use this meeting’s transcript and your notes.").font(.caption).foregroundStyle(Theme.muted)
                     }
                     ForEach(meeting.messages) { message in
                         Text(message.question).font(.system(size: 12, weight: .semibold))
@@ -352,7 +375,7 @@ private struct MeetingDetail: View {
                 TextField("Ask this meeting…", text: $question).textFieldStyle(.roundedBorder).onSubmit(ask)
                 Button("Ask", action: ask).disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || meetings.aiBusy || meetings.busy || meetings.model.isEmpty)
             }
-            if meetings.model.isEmpty { Text("Open Local AI to set up meeting questions.").font(.caption).foregroundStyle(.secondary) }
+            if meetings.model.isEmpty { Text("Open Local AI to set up meeting questions.").font(.caption).foregroundStyle(Theme.muted) }
         }
     }
     private var aiProgress: some View {
@@ -379,11 +402,16 @@ struct MeetingTranscriberView: View {
     let id: UUID
     @State private var showsAI = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label("Meeting transcriber", systemImage: "waveform").font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.secondary).padding(.horizontal, 28).padding(.top, 18)
+        VStack(alignment: .leading, spacing: 22) {
+            HStack(spacing: 10) {
+                Mascot(size: 30, listening: controller.meetings.activeID == id && controller.meetings.state == .recording)
+                Text("murmur").font(Theme.wordmark(17)).foregroundStyle(Theme.ink)
+                Text("/ Meeting note").font(.system(size: 12)).foregroundStyle(Theme.muted)
+                Spacer()
+                Image(systemName: "lock").font(.system(size: 11)).foregroundStyle(Theme.muted).accessibilityLabel("Saved on this Mac")
+            }.padding(.horizontal, 30).padding(.top, 24)
             MeetingDetail(meetings: controller.meetings, dictation: controller, id: id, openAISettings: { showsAI = true }, initialTab: "Transcript")
-        }.background(Theme.background).tint(Theme.accent)
+        }.background(Theme.background).foregroundStyle(Theme.ink).tint(Theme.accent)
         .sheet(isPresented: $showsAI) {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Local AI").font(.headline)
@@ -391,7 +419,7 @@ struct MeetingTranscriberView: View {
                 Button("Open Ollama") { NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications/Ollama.app")) }
                 Button("Refresh models") { Task { await controller.meetings.refreshModels() } }
                 Button("Done") { showsAI = false }
-            }.padding(24).frame(width: 360)
+            }.padding(24).frame(width: 360).foregroundStyle(Theme.ink).background(Theme.background).buttonStyle(PillButtonStyle(prominent: false, compact: true))
         }
     }
 }
@@ -404,7 +432,7 @@ struct GoogleCalendarSettings: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack { Text("Google Calendar").font(.system(size: 20, weight: .semibold)); Spacer(); Button("Done") { dismiss() } }
             Text("Find your meetings, open the call, and give each transcript the right title. Calendar access is read-only; recording and summaries stay on this Mac.")
-                .font(.system(size: 13)).foregroundStyle(.secondary)
+                .font(.system(size: 13)).foregroundStyle(Theme.muted)
             if calendar.connected {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
@@ -427,22 +455,22 @@ struct GoogleCalendarSettings: View {
             if calendar.signingIn {
                 HStack { ProgressView().controlSize(.small); Text("Waiting for Google…"); Spacer(); Button("Cancel") { calendar.cancelSignIn() } }
             } else {
-                Button(calendar.connected ? "Add Google account" : "Sign in with Google") { calendar.connect() }.buttonStyle(.borderedProminent).disabled(!calendar.configured)
+                Button(calendar.connected ? "Add Google account" : "Sign in with Google") { calendar.connect() }.buttonStyle(PillButtonStyle()).disabled(!calendar.configured)
             }
             if !calendar.message.isEmpty { Text(calendar.message).font(.system(size: 12)).foregroundStyle(Theme.warm).textSelection(.enabled) }
             DisclosureGroup("Google app setup", isExpanded: $expandedSetup) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("One-time setup: enable Google Calendar API, create a Desktop OAuth client, and add your Google account as a test user if the app is in testing.").font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text("One-time setup: enable Google Calendar API, create a Desktop OAuth client, and add your Google account as a test user if the app is in testing.").font(.system(size: 12)).foregroundStyle(Theme.muted)
                     TextField("Desktop OAuth client ID", text: $calendar.clientID).textFieldStyle(.roundedBorder)
                     SecureField("Client secret, if supplied by Google", text: $calendar.clientSecret).textFieldStyle(.roundedBorder)
                     HStack {
                         Button("Import Google credentials…", action: importCredentials)
                         Link("Google Cloud setup", destination: URL(string: "https://console.cloud.google.com/auth/clients")!)
                     }.font(.system(size: 12))
-                    Text("Credentials stay on this Mac. Sign-in tokens are stored in Keychain.").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text("Credentials stay on this Mac. Sign-in tokens are stored in Keychain.").font(.system(size: 11)).foregroundStyle(Theme.muted)
                 }.padding(.top, 10)
             }
-        }.padding(24).frame(width: 480)
+        }.padding(24).frame(width: 480).foregroundStyle(Theme.ink).background(Theme.background).tint(Theme.accent).buttonStyle(PillButtonStyle(prominent: false, compact: true))
         .onAppear { expandedSetup = !calendar.configured }
     }
     private func importCredentials() {
@@ -465,13 +493,30 @@ struct CalendarMeetingPrompt: View {
     var dismiss: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(event.isCurrent(at: Date()) ? "Meeting happening now" : "Meeting starting soon").font(.system(size: 11)).foregroundStyle(.secondary)
+            Text(event.isCurrent(at: Date()) ? "Meeting happening now" : "Meeting starting soon").font(.system(size: 11)).foregroundStyle(Theme.muted)
             Text(event.title).font(.system(size: 15, weight: .semibold)).lineLimit(2)
             HStack {
-                Button("Not now", action: dismiss).buttonStyle(.plain).foregroundStyle(.secondary)
+                Button("Not now", action: dismiss).buttonStyle(.plain).foregroundStyle(Theme.muted)
                 Spacer()
-                Button("Start notes", action: start).buttonStyle(.borderedProminent)
+                Button("Start notes", action: start).buttonStyle(PillButtonStyle())
             }.font(.system(size: 12))
         }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).background(Theme.background).tint(Theme.accent)
+    }
+}
+
+private struct NoteSearchField: View {
+    let placeholder: String
+    @Binding var text: String
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(Theme.muted)
+            TextField(placeholder, text: $text).textFieldStyle(.plain).font(.system(size: 12)).foregroundStyle(Theme.ink).accessibilityLabel(placeholder)
+            if !text.isEmpty {
+                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted) }
+                    .buttonStyle(.plain).accessibilityLabel("Clear search")
+            }
+        }.padding(.horizontal, 12).padding(.vertical, 9)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Theme.chip))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line, lineWidth: 1))
     }
 }
