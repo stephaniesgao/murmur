@@ -56,7 +56,7 @@ struct NotesView: View {
                 }.padding(10).background(Theme.warmSoft)
             }
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(Theme.background)
         .sheet(isPresented: $showsAISetup) {
             VStack(alignment: .leading, spacing: 16) {
                 Text("AI that stays on this Mac").font(.title2.bold())
