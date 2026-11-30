@@ -84,7 +84,7 @@ private let launchLog = Logger(subsystem: "com.steph.murmur", category: "launch"
             // Open on the Space the user is looking at, not the one it was last on, including
             // over a full-screen app; otherwise it stays hidden on the desktop Space.
             window.collectionBehavior.formUnion([.moveToActiveSpace, .fullScreenAuxiliary])
-            window.contentView = NSHostingView(rootView: SettingsView(controller: controller, store: store, updater: updater)); window.center(); settingsWindow = window
+            window.contentView = NSHostingView(rootView: SettingsView(controller: controller, store: store, updater: updater, page: SpeechModelManager.isDownloaded(WhisperModelChoice.saved) ? .notes : .setup)); window.center(); settingsWindow = window
         }
         guard let window = settingsWindow else { return }
         present(window)

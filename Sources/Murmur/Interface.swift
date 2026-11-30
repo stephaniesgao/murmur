@@ -555,7 +555,7 @@ struct SettingsView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            sidebar
+            if page == .notes { notesSidebar } else { sidebar }
             Rectangle().fill(Theme.line).frame(width: 1)
             if page == .notes {
                 NotesView(controller: controller, store: store)
@@ -599,6 +599,21 @@ struct SettingsView: View {
     }
 
     // MARK: Sidebar
+
+    private var notesSidebar: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            Text("murmur").font(.system(size: 17, weight: .semibold)).padding(.horizontal, 10).padding(.top, 32)
+            Button { page = .notes } label: {
+                Label("Notes", systemImage: "note.text").font(.system(size: 13, weight: .medium))
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.06)))
+            }.buttonStyle(.plain)
+            Spacer()
+            Button { page = .setup } label: { Label("Settings", systemImage: "gearshape").font(.system(size: 12)) }
+                .buttonStyle(.plain).foregroundStyle(.secondary).padding(10)
+        }.padding(.horizontal, 12).padding(.bottom, 12).frame(width: 150)
+            .background(Color(nsColor: .windowBackgroundColor))
+    }
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 4) {
