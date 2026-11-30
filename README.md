@@ -57,10 +57,12 @@ Choose **Connect Google Calendar** in Notes. Murmur signs in directly through Go
 Google requires a one-time OAuth registration for this development app:
 
 1. Create or select a dedicated Google Cloud project and enable **Google Calendar API**.
-2. In **Google Auth Platform**, configure the app name as Murmur, your support/developer email, and the audience. For a personal testing app, add your Google account under Test users.
+2. In **Google Auth Platform**, configure the app name as Murmur, your support/developer email, and the audience. For a personal testing app, add each Google account under Test users.
 3. Create an OAuth client of type **Desktop app**, named **Murmur Desktop**. Download its JSON credentials.
 4. In Murmur's Google Calendar settings, expand **Google app setup** and import that JSON. Alternatively enter the public client ID and the client secret locally if Google supplies one. Do not commit credentials or paste secrets into chat.
 5. Choose **Sign in with Google** and personally approve Google's consent screen.
+
+Use **Add Google account** to keep personal and work calendars connected together. Calendar choices and Disconnect are separate for each account; upcoming meetings are combined and duplicate invitations appear once.
 
 AppAuth 3.0.0 handles authorization-code flow, PKCE/state validation, the loopback callback and refresh tokens. Credentials and tokens stay in Keychain. Upcoming events are held in memory; a meeting title, occurrence ID and conference link are saved only when linked to a note. Disconnect clears local authorization; revoke access in your Google account to remove the provider grant too. Audio, transcripts, typed notes and summaries are never uploaded to Google Calendar. Google Calendar API access is the only new network use in this feature.
 

@@ -406,19 +406,28 @@ struct GoogleCalendarSettings: View {
             Text("Find your meetings, open the call, and give each transcript the right title. Calendar access is read-only; recording and summaries stay on this Mac.")
                 .font(.system(size: 13)).foregroundStyle(.secondary)
             if calendar.connected {
-                Text(calendar.accountLabel).font(.system(size: 13, weight: .medium))
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(calendar.calendars) { choice in
-                            Toggle(choice.title, isOn: Binding(get: { calendar.selectedCalendarIDs.contains(choice.id) }, set: { calendar.setSelected(choice.id, enabled: $0) }))
+                    VStack(alignment: .leading, spacing: 14) {
+                        ForEach(calendar.connectedAccounts) { account in
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text(account.label).font(.system(size: 13, weight: .medium))
+                                    Spacer()
+                                    Button("Disconnect") { calendar.disconnect(account.id) }.font(.system(size: 11))
+                                }
+                                ForEach(calendar.calendars.filter { $0.accountID == account.id }) { choice in
+                                    Toggle(choice.title, isOn: Binding(get: { calendar.selectedCalendarIDs.contains(choice.id) }, set: { calendar.setSelected(choice.id, enabled: $0) })).disabled(calendar.signingIn)
+                                }
+                            }
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                }.frame(maxHeight: 170)
-                HStack { Button("Refresh") { Task { await calendar.refresh() } }; Spacer(); Button("Disconnect") { calendar.disconnect() } }
-            } else if calendar.signingIn {
+                }.frame(maxHeight: 230)
+                Button("Refresh") { Task { await calendar.refresh() } }
+            }
+            if calendar.signingIn {
                 HStack { ProgressView().controlSize(.small); Text("Waiting for Google…"); Spacer(); Button("Cancel") { calendar.cancelSignIn() } }
             } else {
-                Button("Sign in with Google") { calendar.connect() }.buttonStyle(.borderedProminent).disabled(!calendar.configured)
+                Button(calendar.connected ? "Add Google account" : "Sign in with Google") { calendar.connect() }.buttonStyle(.borderedProminent).disabled(!calendar.configured)
             }
             if !calendar.message.isEmpty { Text(calendar.message).font(.system(size: 12)).foregroundStyle(Theme.warm).textSelection(.enabled) }
             DisclosureGroup("Google app setup", isExpanded: $expandedSetup) {

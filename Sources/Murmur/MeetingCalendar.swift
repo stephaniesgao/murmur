@@ -4,12 +4,15 @@ import AppAuth
 import MurmurCore
 
 struct GoogleCalendarChoice: Decodable, Identifiable {
-    let id: String
+    let calendarID: String
+    var accountID = ""
+    var id: String { accountID + "|" + calendarID }
+    enum CodingKeys: String, CodingKey { case calendarID = "id", summary, primary, selected, accessRole }
     let summary: String?
     let primary: Bool?
     let selected: Bool?
     let accessRole: String?
-    var title: String { summary ?? id }
+    var title: String { summary ?? calendarID }
 }
 
 @MainActor final class MeetingCalendar: NSObject, ObservableObject {
@@ -23,7 +26,11 @@ struct GoogleCalendarChoice: Decodable, Identifiable {
     @Published var clientID = UserDefaults.standard.string(forKey: "googleCalendar.clientID") ?? ""
     @Published var clientSecret = ""
     @Published private(set) var selectedCalendarIDs = Set(UserDefaults.standard.stringArray(forKey: "googleCalendar.selection") ?? [])
-    private var state: OIDAuthState?
+    struct Account: Identifiable { let id: String; let label: String }
+    private struct SavedAccount: Codable { let id: String; let label: String; let auth: Data }
+    @Published private(set) var connectedAccounts: [Account] = []
+    private var states: [String: OIDAuthState] = [:]
+    private var labels: [String: String] = [:]
     private var redirect: OIDRedirectHTTPHandler?
     private var flow: OIDExternalUserAgentSession?
     private var signInTimeout: Task<Void, Never>?
@@ -40,10 +47,26 @@ struct GoogleCalendarChoice: Decodable, Identifiable {
     }
     override init() {
         super.init()
-        if let data = CalendarKeychain.read("authState") {
-            do { state = try NSKeyedUnarchiver.unarchivedObject(ofClass: OIDAuthState.self, from: data); connected = state?.isAuthorized == true }
-            catch { message = "Reconnect Google Calendar to restore meeting detection." }
-        }
+        do {
+            if let data = CalendarKeychain.read("accounts") {
+                for saved in try JSONDecoder().decode([SavedAccount].self, from: data) {
+                    if let state = try NSKeyedUnarchiver.unarchivedObject(ofClass: OIDAuthState.self, from: saved.auth), state.isAuthorized {
+                        states[saved.id] = state; labels[saved.id] = saved.label
+                    }
+                }
+            } else if let data = CalendarKeychain.read("authState"),
+                      let state = try NSKeyedUnarchiver.unarchivedObject(ofClass: OIDAuthState.self, from: data), state.isAuthorized {
+                states["legacy"] = state; labels["legacy"] = "Google Calendar"
+                selectedCalendarIDs = Set(selectedCalendarIDs.map { "legacy|" + $0 })
+                if UserDefaults.standard.bool(forKey: "googleCalendar.didChoose") {
+                    UserDefaults.standard.set(true, forKey: "googleCalendar.didChoose.legacy")
+                }
+                try persist()
+                UserDefaults.standard.set(Array(selectedCalendarIDs), forKey: "googleCalendar.selection")
+                CalendarKeychain.remove("authState")
+            }
+            publishAccounts()
+        } catch { message = "Reconnect Google Calendar to restore meeting detection." }
         if let data = CalendarKeychain.read("clientSecret") { clientSecret = String(data: data, encoding: .utf8) ?? "" }
         timer = Timer.publish(every: 60, on: .main, in: .common).autoconnect().sink { [weak self] _ in Task { await self?.refresh() } }
         Task { await refresh() }
@@ -72,13 +95,28 @@ struct GoogleCalendarChoice: Decodable, Identifiable {
             flow = OIDAuthState.authState(byPresenting: request) { [weak self] authState, error in
                 Task { @MainActor in
                     guard let self, self.generation == attempt else { return }
-                    self.signInTimeout?.cancel(); self.flow = nil; self.redirect = nil; self.signingIn = false
+                    self.signInTimeout?.cancel(); self.flow = nil; self.redirect = nil
+                    defer { if self.generation == attempt { self.signingIn = false } }
                     if let authState {
                         do {
-                            try self.persist(authState); self.state = authState; self.connected = true; self.message = ""
-                            UserDefaults.standard.removeObject(forKey: "googleCalendar.didChoose")
+                            let token = try await self.accessToken(for: authState, snapshot: attempt)
+                            let choices = try await self.fetchCalendars(token: token)
+                            guard self.generation == attempt else { return }
+                            guard let label = choices.first(where: { $0.primary == true })?.calendarID else {
+                                throw DictationError.message("Google did not return your primary calendar. Approve both calendar permissions and try again.")
+                            }
+                            let id = self.labels.first(where: { $0.value == label })?.key ?? UUID().uuidString
+                            let previousState = self.states[id], previousLabel = self.labels[id]
+                            self.states[id] = authState; self.labels[id] = label
+                            do { try self.persist() }
+                            catch {
+                                self.states[id] = previousState; self.labels[id] = previousLabel
+                                throw error
+                            }
+                            self.signingIn = false; self.generation = UUID()
+                            self.publishAccounts(); self.message = ""
                             await self.refresh()
-                        } catch { self.message = error.localizedDescription }
+                        } catch { if self.generation == attempt { self.message = error.localizedDescription } }
                     } else { self.message = error?.localizedDescription ?? "Google sign-in was cancelled." }
                 }
             }
@@ -94,81 +132,118 @@ struct GoogleCalendarChoice: Decodable, Identifiable {
         generation = UUID(); signInTimeout?.cancel(); flow?.cancel(); redirect?.cancelHTTPListener()
         flow = nil; redirect = nil; signingIn = false; message = ""
     }
-    func disconnect() {
-        cancelSignIn(); state = nil; connected = false; events = []; calendars = []
-        CalendarKeychain.remove("authState")
+    func disconnect(_ accountID: String) {
+        cancelSignIn()
+        let previousState = states.removeValue(forKey: accountID), previousLabel = labels.removeValue(forKey: accountID)
+        do { try persist() }
+        catch {
+            states[accountID] = previousState; labels[accountID] = previousLabel
+            message = error.localizedDescription; return
+        }
+        selectedCalendarIDs = selectedCalendarIDs.filter { !$0.hasPrefix(accountID + "|") }
+        UserDefaults.standard.set(Array(selectedCalendarIDs), forKey: "googleCalendar.selection")
+        UserDefaults.standard.removeObject(forKey: "googleCalendar.didChoose." + accountID)
+        calendars.removeAll { $0.accountID == accountID }; events = []; publishAccounts()
+        Task { await refresh() }
         message = "Disconnected on this Mac. You can also remove Murmur from your Google account’s connected apps."
+    }
+    private func publishAccounts() {
+        connectedAccounts = states.keys.map { Account(id: $0, label: labels[$0] ?? "Google Calendar") }.sorted { $0.label < $1.label }
+        connected = !states.isEmpty
+        accountLabel = connectedAccounts.map(\.label).joined(separator: ", ")
     }
     func setSelected(_ id: String, enabled: Bool) {
         if enabled { selectedCalendarIDs.insert(id) } else { selectedCalendarIDs.remove(id) }
         UserDefaults.standard.set(Array(selectedCalendarIDs), forKey: "googleCalendar.selection")
-        UserDefaults.standard.set(true, forKey: "googleCalendar.didChoose")
+        if let choice = calendars.first(where: { $0.id == id }) {
+            UserDefaults.standard.set(true, forKey: "googleCalendar.didChoose." + choice.accountID)
+        }
         generation = UUID(); events = []; Task { await refresh() }
     }
-    private func persist(_ state: OIDAuthState) throws {
-        try CalendarKeychain.save(NSKeyedArchiver.archivedData(withRootObject: state, requiringSecureCoding: true), account: "authState")
+    private func persist() throws {
+        let saved = try states.map { id, state in
+            SavedAccount(id: id, label: labels[id] ?? "Google Calendar",
+                auth: try NSKeyedArchiver.archivedData(withRootObject: state, requiringSecureCoding: true))
+        }
+        try CalendarKeychain.save(JSONEncoder().encode(saved), account: "accounts")
     }
-    private func accessToken() async throws -> String {
-        guard let state else { throw DictationError.message("Connect Google Calendar first.") }
-        let snapshot = generation
-        return try await withCheckedThrowingContinuation { continuation in
+    private func accessToken(for state: OIDAuthState, snapshot: UUID) async throws -> String {
+        try await withCheckedThrowingContinuation { continuation in
             state.performAction { [weak self] token, _, error in
                 Task { @MainActor in
-                    guard let self, self.generation == snapshot, self.state === state else {
+                    guard let self, self.generation == snapshot else {
                         continuation.resume(throwing: CancellationError()); return
                     }
                     if let token {
-                        do { try self.persist(state); continuation.resume(returning: token) }
+                        do { try self.persist(); continuation.resume(returning: token) }
                         catch { continuation.resume(throwing: error) }
                     } else { continuation.resume(throwing: error ?? DictationError.message("Google access expired. Reconnect your calendar.")) }
                 }
             }
         }
     }
+    private func fetchCalendars(token: String) async throws -> [GoogleCalendarChoice] {
+        struct CalendarPage: Decodable { let items: [GoogleCalendarChoice]?; let nextPageToken: String? }
+        var choices: [GoogleCalendarChoice] = [], page: String?
+        repeat {
+            var query = [URLQueryItem(name: "maxResults", value: "250")]
+            if let page { query.append(URLQueryItem(name: "pageToken", value: page)) }
+            let response: CalendarPage = try await transport.get(path: "/calendar/v3/users/me/calendarList", query: query, token: token)
+            choices += response.items ?? []; page = response.nextPageToken
+        } while page != nil
+        return choices.filter { $0.accessRole != "freeBusyReader" }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
     func refresh() async {
         guard connected, !refreshing else { return }
-        refreshing = true; defer { refreshing = false }
         let snapshot = generation
-        do {
-            let token = try await accessToken()
-            struct CalendarPage: Decodable { let items: [GoogleCalendarChoice]?; let nextPageToken: String? }
-            var choices: [GoogleCalendarChoice] = [], page: String?
-            repeat {
-                var query = [URLQueryItem(name: "maxResults", value: "250")]
-                if let page { query.append(URLQueryItem(name: "pageToken", value: page)) }
-                let response: CalendarPage = try await transport.get(path: "/calendar/v3/users/me/calendarList", query: query, token: token)
-                choices += response.items ?? []; page = response.nextPageToken
-            } while page != nil
-            guard generation == snapshot, connected else { return }
-            calendars = choices.filter { $0.accessRole != "freeBusyReader" }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-            accountLabel = calendars.first(where: { $0.primary == true })?.id ?? "Google Calendar"
-            if !UserDefaults.standard.bool(forKey: "googleCalendar.didChoose") {
-                selectedCalendarIDs = Set(calendars.filter { $0.selected == true || $0.primary == true }.map(\.id))
-                UserDefaults.standard.set(Array(selectedCalendarIDs), forKey: "googleCalendar.selection")
-                UserDefaults.standard.set(true, forKey: "googleCalendar.didChoose")
-            }
-            let formatter = ISO8601DateFormatter(), now = Date()
-            struct EventPage: Decodable { let items: [GoogleCalendarEvent]?; let nextPageToken: String? }
-            var upcoming: [ScheduledMeeting] = []
-            for calendar in calendars where selectedCalendarIDs.contains(calendar.id) {
-                page = nil
-                repeat {
-                    var query = [URLQueryItem(name: "timeMin", value: formatter.string(from: now)), URLQueryItem(name: "timeMax", value: formatter.string(from: now.addingTimeInterval(86400))),
-                        URLQueryItem(name: "singleEvents", value: "true"), URLQueryItem(name: "orderBy", value: "startTime"),
-                        URLQueryItem(name: "maxResults", value: "2500"), URLQueryItem(name: "maxAttendees", value: "1")]
-                    if let page { query.append(URLQueryItem(name: "pageToken", value: page)) }
-                    let encodedID = calendar.id.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
-                    let response: EventPage = try await transport.get(path: "/calendar/v3/calendars/\(encodedID)/events", query: query, token: token)
-                    upcoming += (response.items ?? []).compactMap { $0.scheduled(calendarID: calendar.id, calendarName: calendar.title, now: now) }
-                    page = response.nextPageToken
-                } while page != nil
-            }
-            guard generation == snapshot, connected else { return }
-            events = Dictionary(grouping: upcoming, by: \.id).values.compactMap(\.first).sorted { $0.start < $1.start }; message = ""
-        } catch {
-            guard generation == snapshot else { return }
-            events = []; message = "Could not sync Google Calendar: \(error.localizedDescription)"
+        refreshing = true
+        defer {
+            refreshing = false
+            if generation != snapshot, connected { Task { await refresh() } }
         }
+        var allCalendars: [GoogleCalendarChoice] = [], upcoming: [ScheduledMeeting] = [], failures: [String] = []
+        let formatter = ISO8601DateFormatter(), now = Date()
+        struct EventPage: Decodable { let items: [GoogleCalendarEvent]?; let nextPageToken: String? }
+        for account in connectedAccounts {
+            guard let state = states[account.id] else { continue }
+            do {
+                let token = try await accessToken(for: state, snapshot: snapshot)
+                var choices = try await fetchCalendars(token: token)
+                guard generation == snapshot else { return }
+                for index in choices.indices { choices[index].accountID = account.id }
+                labels[account.id] = choices.first(where: { $0.primary == true })?.calendarID ?? account.label
+                allCalendars += choices
+                let preference = "googleCalendar.didChoose." + account.id
+                if !UserDefaults.standard.bool(forKey: preference) {
+                    selectedCalendarIDs.formUnion(choices.filter { $0.selected == true || $0.primary == true }.map(\.id))
+                    UserDefaults.standard.set(Array(selectedCalendarIDs), forKey: "googleCalendar.selection")
+                    UserDefaults.standard.set(true, forKey: preference)
+                }
+                for calendar in choices where selectedCalendarIDs.contains(calendar.id) {
+                    var page: String?
+                    repeat {
+                        var query = [URLQueryItem(name: "timeMin", value: formatter.string(from: now)), URLQueryItem(name: "timeMax", value: formatter.string(from: now.addingTimeInterval(86400))),
+                            URLQueryItem(name: "singleEvents", value: "true"), URLQueryItem(name: "orderBy", value: "startTime"),
+                            URLQueryItem(name: "maxResults", value: "2500"), URLQueryItem(name: "maxAttendees", value: "1")]
+                        if let page { query.append(URLQueryItem(name: "pageToken", value: page)) }
+                        let encodedID = calendar.calendarID.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+                        let response: EventPage = try await transport.get(path: "/calendar/v3/calendars/\(encodedID)/events", query: query, token: token)
+                        guard generation == snapshot else { return }
+                        upcoming += (response.items ?? []).compactMap { $0.scheduled(calendarID: calendar.calendarID, calendarName: calendar.title, now: now) }
+                        page = response.nextPageToken
+                    } while page != nil
+                }
+            } catch {
+                guard generation == snapshot else { return }
+                failures.append("\(account.label): \(error.localizedDescription)")
+            }
+        }
+        guard generation == snapshot else { return }
+        calendars = allCalendars; publishAccounts()
+        do { try persist() } catch { failures.append(error.localizedDescription) }
+        events = Dictionary(grouping: upcoming, by: \.id).values.compactMap(\.first).sorted { $0.start < $1.start }
+        message = failures.isEmpty ? "" : "Could not sync " + failures.joined(separator: "\n")
+
     }
 }
 
