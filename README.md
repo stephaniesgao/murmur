@@ -31,11 +31,26 @@ Murmur swallows only its own shortcuts (the Space in Fn+Space and ⌃⌘V) so th
 
 Fn is monitored as a modifier flag through a passive event tap. Murmur does not swallow system shortcuts. If Globe opens emoji/system dictation, set System Settings → Keyboard → “Press Globe key to” → “Do Nothing”. Some keyboards do not expose this flag; use the alternative. Secure Input, sleep, or lock cancels dictation. Captures stop at 55 seconds.
 
-## Voice notes
+## Local meeting notetaker
 
-Open **Notes** in the main window sidebar, or choose **Notes…** from the Murmur menu bar. Choose **Dictate note** to record a note. Speak, then click the waveform or choose **Stop note**. Murmur applies your selected cleanup mode and saves the result as a new note without typing into the active app. In the Notes window you can search note text, open a note, edit and save it, copy it, or delete it.
+Open **Notes** in the main sidebar. Create a meeting, name it, then choose **Call + microphone** for online calls or **In person** for microphone-only conversations. Let participants know before recording. Call mode needs macOS Screen & System Audio Recording permission; headphones prevent the microphone from picking up the call a second time.
 
-Notes are stored on this Mac in `~/Library/Application Support/Murmur/notes.json`. They are separate from dictation history: disabling history or changing its retention does not delete notes.
+- **My notes:** type your own thoughts while listening. Changes save automatically and stay separate from generated text.
+- **Transcript:** local Whisper transcribes audio in chunks while the meeting runs. Source labels distinguish **You** from **Call audio**; remote speakers are not individually identified. Timestamps are approximate chunk start times.
+- **Pause / Resume / Stop:** pause stops both audio sources. Resuming appends to the same meeting. Closing the window leaves capture running; reopen Notes to stop. Quitting normally waits for transcription to save. A four-hour limit and a two-minute transcription-backlog limit prevent unbounded recording.
+- **Summary:** automatically generate a local AI draft when a recording stops, or generate and edit it manually with Meeting, 1:1, Lecture or Interview templates. Regeneration asks before replacing an existing summary and keeps the previous one if generation fails.
+- **Ask:** ask questions about a completed meeting. Answers use the transcript and typed notes and request timestamp references. AI output is fallible; check the source.
+- Search across meeting titles, notes, summaries and transcripts, import UTF-8 text transcripts, and copy or export Markdown.
+
+### Local AI setup
+
+Install [Ollama](https://ollama.com/download/mac), open it, and download a small local model such as `llama3.2:3b` (about 2 GB). Disable Ollama cloud features (`disable_ollama_cloud: true` in its server configuration), then open **Local AI** in Murmur and click Refresh. Murmur only connects to `127.0.0.1:11434`; it rejects redirects, bypasses proxies and filters cloud model aliases and remote model metadata. There is no cloud API fallback or API key. Long transcripts are processed in chunks; if the combined evidence is too large, generation reports a limit rather than silently discarding text.
+
+Meetings save in `~/Library/Application Support/Murmur/meetings.json`, independently of dictation history. Audio is buffered only for local transcription, with completed transcript chunks saved as they arrive. A crash can lose the current untranscribed chunk; normal Stop and Quit drain queued audio. No screenshots or video are recorded. Permission failure is reported explicitly rather than quietly recording only one side of a call.
+
+The **Voice notes** button keeps the earlier microphone-to-note workflow available. Those notes remain in `notes.json`; this upgrade does not migrate or overwrite them.
+
+The meeting workflow was informed by the public [Wispr Notetaker recording documentation](https://docs.wisprflow.ai/articles/9238501024-recording-a-meeting-with-notetaker-beta), [Wispr editor documentation](https://docs.wisprflow.ai/articles/9406970664-meeting-notes-and-the-editor-in-notetaker-beta), and [Granola's meeting-notes guide](https://www.granola.ai/blog/how-to-use-ai-to-take-meeting-notes-a-step-by-step-guide-for-2026). Murmur uses its own interface and a local processing pipeline. Calendar integration, automatic call detection, individual remote-speaker identification, cloud sharing, team workspaces and cross-meeting AI chat are not included.
 
 ## Recognition and cleanup
 
@@ -76,9 +91,9 @@ Direct insertion uses the selected-text Accessibility attribute at a zero-length
 
 ## Privacy
 
-This build contains no OpenAI API client or API-key access. It makes no transcription or cleanup network requests. Network access is limited to the one-time speech model download from Hugging Face (started by you in Setup) and checking GitHub Releases for new app versions (which can be disabled in Setup → Updates).
+This build contains no OpenAI API client or API-key access. It makes no transcription or cleanup network requests. For dictation, network access is limited to the one-time speech model download from Hugging Face (started by you in Setup) and checking GitHub Releases for new app versions (which can be disabled in Setup → Updates).
 
-Audio is recorded only after explicit activation and permission checks, into user-only temporary WAV files. Files are deleted after processing, cancellation or failure; crash leftovers are removed on next launch. The last text result stays in memory for recovery until a new session, cancellation or quit.
+Audio is captured only after explicit activation and permission checks and processed in memory. Meeting summaries and questions send text only to the local Ollama service; no meeting text is sent to a cloud API. The last text result stays in memory for recovery until a new session, cancellation or quit.
 
 History is off by default. When enabled, successfully submitted text is saved in `~/Library/Application Support/Murmur/history.json`, with user-only permissions and a 200-entry cap. Retention is pruned while the app runs (on launch, when adding entries and while Settings is open), not by a background deletion service. Disable history or Delete all local history to remove it immediately. Settings and dictionary remain local in the same Application Support folder. Any API key previously saved by 0.1.x is not read, used, or deleted by this version; you can remove the `com.steph.murmur`/`openai` entry in Keychain Access if you created one.
 

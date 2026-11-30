@@ -108,6 +108,42 @@ final class LocalCleanupTests: XCTestCase {
     }
 }
 
+final class MeetingTests: XCTestCase {
+    func testArchivePreservesSeparateNotesAndTranscript() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let archive = MeetingArchive(directory: folder)
+        var meeting = Meeting(); meeting.title = "Roadmap"; meeting.notes = "Ask about budget"
+        meeting.segments = [MeetingSegment(start: 65, source: .system, text: "We agreed to ship Friday.")]
+        _ = try archive.save(meeting)
+        meeting.summary = "Ship Friday [01:05]"; _ = try archive.save(meeting)
+        let loaded = try XCTUnwrap(archive.load().first)
+        XCTAssertEqual(loaded.notes, "Ask about budget")
+        XCTAssertEqual(loaded.segments.first?.text, "We agreed to ship Friday.")
+        XCTAssertTrue(loaded.transcript.contains("[01:05] Call audio"))
+        XCTAssertTrue(loaded.matches("budget")); XCTAssertTrue(loaded.matches("ship"))
+        XCTAssertTrue(loaded.markdown.contains("## Transcript"))
+        let all = try archive.load(); XCTAssertEqual(all.count, 1)
+        let deleted = try archive.delete(meeting.id); XCTAssertEqual(deleted, [])
+    }
+    func testCorruptMeetingsCannotBeOverwritten() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("meetings.json")
+        let original = Data("broken data".utf8); try original.write(to: file)
+        do { _ = try MeetingArchive(directory: folder).save(Meeting()); XCTFail("Should reject corrupt archive") } catch {}
+        let retained = try Data(contentsOf: file); XCTAssertEqual(retained, original)
+    }
+    func testTranscriptChronologyAndSources() {
+        var meeting = Meeting()
+        meeting.segments = [MeetingSegment(start: 90, source: .system, text: "Later"), MeetingSegment(start: 5, source: .microphone, text: "Earlier")]
+        XCTAssertTrue(meeting.transcript.hasPrefix("[00:05] You: Earlier"))
+        XCTAssertEqual(MeetingSegment(start: -5, source: .imported, text: "Import").start, 0)
+        XCTAssertFalse(meeting.matches("not present"))
+    }
+}
+
 final class NoteTests: XCTestCase {
     private func withArchive(_ run: (NoteArchive, URL) throws -> Void) throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -368,6 +404,9 @@ final class AudioProcessingTests: XCTestCase {
         print("Check: LocalCleanupTests.testBrowserDoesNotReadTabs"); LocalCleanupTests().testBrowserDoesNotReadTabs()
         print("Check: LocalCleanupTests.testCodeCategory"); LocalCleanupTests().testCodeCategory()
         print("Check: LocalCleanupTests.testAsyncLocalCleanup"); try await LocalCleanupTests().testAsyncLocalCleanup()
+        print("Check: MeetingTests.testArchivePreservesSeparateNotesAndTranscript"); try MeetingTests().testArchivePreservesSeparateNotesAndTranscript()
+        print("Check: MeetingTests.testCorruptMeetingsCannotBeOverwritten"); try MeetingTests().testCorruptMeetingsCannotBeOverwritten()
+        print("Check: MeetingTests.testTranscriptChronologyAndSources"); MeetingTests().testTranscriptChronologyAndSources()
         print("Check: NoteTests.testCreateEditDeleteAndReload"); try NoteTests().testCreateEditDeleteAndReload()
         print("Check: NoteTests.testSearchUsesEntireNote"); try NoteTests().testSearchUsesEntireNote()
         print("Check: NoteTests.testCorruptedNotesAreNotOverwritten"); try NoteTests().testCorruptedNotesAreNotOverwritten()
@@ -383,7 +422,7 @@ final class AudioProcessingTests: XCTestCase {
         print("Check: AudioProcessingTests.testChunkPlannerIgnoresShortRecordings"); AudioProcessingTests().testChunkPlannerIgnoresShortRecordings()
         print("Check: AudioProcessingTests.testChunkPlannerSplitsOnPause"); AudioProcessingTests().testChunkPlannerSplitsOnPause()
         print("Check: AudioProcessingTests.testChunkPlannerSplitsContinuousSpeechAtMaxLength"); AudioProcessingTests().testChunkPlannerSplitsContinuousSpeechAtMaxLength()
- print("88 checks, \(failureCount) failures")
+ print("91 checks, \(failureCount) failures")
  if failureCount > 0 { exit(1) }
  }
 }

@@ -20,7 +20,7 @@ struct NoteCaptureButton: View {
     }
 }
 
-struct NotesView: View {
+struct VoiceNotesView: View {
     @ObservedObject var controller: DictationController
     @ObservedObject var store: Store
     @State private var query = ""

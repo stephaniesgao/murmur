@@ -284,6 +284,7 @@ struct MenuView: View {
     @ObservedObject var controller: DictationController
     @ObservedObject var store: Store
     @ObservedObject var updater: UpdateManager
+    @ObservedObject var meetings: MeetingController
     var openSettings: () -> Void
     var openNotes: () -> Void
     var closeMenu: () -> Void
@@ -291,6 +292,7 @@ struct MenuView: View {
     private var recordingDictation: Bool { !controller.isNoteSession && controller.phase == .recording }
 
     private var statusText: String {
+        if meetings.busy { return meetings.state == .recording ? "Meeting live" : meetings.state == .paused ? "Meeting paused" : "Processing" }
         switch controller.phase {
         case .idle: return "Ready"
         case .preparing: return "Waking up"
@@ -325,10 +327,10 @@ struct MenuView: View {
                     Spacer(minLength: 4)
                     Button("Update") {
                         closeMenu()
-                        updater.installAvailableUpdate(isBusy: { controller.busy }) { controller.cancel(); controller.keyboard.stop() }
+                        updater.installAvailableUpdate(isBusy: { controller.busy || controller.meetings.busy }) { controller.cancel(); controller.keyboard.stop() }
                     }
                     .buttonStyle(PillButtonStyle(compact: true))
-                    .disabled(controller.busy)
+                    .disabled(controller.busy || controller.meetings.busy)
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -337,15 +339,18 @@ struct MenuView: View {
             Button {
                 closeMenu()
                 // Closing the menu before capture leaves the external app's focus untouched.
-                Task { try? await Task.sleep(nanoseconds: 180_000_000); controller.toggle() }
+                Task {
+                    if meetings.busy { await meetings.stop() }
+                    else { try? await Task.sleep(nanoseconds: 180_000_000); controller.toggle() }
+                }
             } label: {
-                Label(recordingDictation ? "Stop dictation" : "Start dictation", systemImage: recordingDictation ? "stop.fill" : "mic.fill")
+                Label(meetings.busy ? "Stop meeting" : recordingDictation ? "Stop dictation" : "Start dictation", systemImage: recordingDictation ? "stop.fill" : "mic.fill")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(PillButtonStyle())
-            .disabled(controller.busy && !recordingDictation)
+            .disabled((controller.busy && !recordingDictation) || meetings.state == .finishing)
             HStack {
-                NoteCaptureButton(controller: controller, beforeToggle: closeMenu)
+                NoteCaptureButton(controller: controller, beforeToggle: closeMenu).disabled(meetings.busy)
                 Spacer()
                 Button("Notes…", action: openNotes).buttonStyle(PillButtonStyle(prominent: false, compact: true))
             }
@@ -732,10 +737,10 @@ struct SettingsView: View {
                         }
                     case .available:
                         Button("Update & restart") {
-                            updater.installAvailableUpdate(isBusy: { controller.busy }) { controller.cancel(); controller.keyboard.stop() }
+                            updater.installAvailableUpdate(isBusy: { controller.busy || controller.meetings.busy }) { controller.cancel(); controller.keyboard.stop() }
                         }
                         .buttonStyle(PillButtonStyle(compact: true))
-                        .disabled(controller.busy)
+                        .disabled(controller.busy || controller.meetings.busy)
                     case .downloading, .installing:
                         EmptyView()
                     case .failed:

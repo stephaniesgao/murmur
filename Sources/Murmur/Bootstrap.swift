@@ -12,6 +12,7 @@ private let launchLog = Logger(subsystem: "com.steph.murmur", category: "launch"
     private var store: Store!
     private var updater: UpdateManager!
     private var updateSettingSubscription: AnyCancellable?
+    private var meetingStateSubscription: AnyCancellable?
     private var overlay: Overlay!
     private var settingsWindow: NSWindow?
     private var notesWindow: NSWindow?
@@ -43,7 +44,7 @@ private let launchLog = Logger(subsystem: "com.steph.murmur", category: "launch"
         statusItem.button?.toolTip = "Murmur · voice dictation"
         let menu = NSMenu(); let item = NSMenuItem()
         let menuHost = NSHostingView(rootView: MenuView(
-            controller: controller, store: store, updater: updater,
+            controller: controller, store: store, updater: updater, meetings: controller.meetings,
             openSettings: { [weak self] in menu.cancelTracking(); self?.showSettings() },
             openNotes: { [weak self] in menu.cancelTracking(); self?.showNotes() },
             closeMenu: { menu.cancelTracking() }
@@ -59,6 +60,12 @@ private let launchLog = Logger(subsystem: "com.steph.murmur", category: "launch"
         controller.onStatusChange = { [weak self] in
             guard let self else { return }; self.overlay.update(phase: self.controller.phase)
             self.statusItem.button?.image = NSImage(systemSymbolName: self.controller.phase == .recording ? "mic.fill" : "waveform", accessibilityDescription: "Murmur \(self.controller.phase.rawValue)")
+        }
+        meetingStateSubscription = controller.meetings.$state.sink { [weak self] state in
+            guard let self else { return }
+            let recording = state == .recording
+            self.statusItem.button?.image = NSImage(systemSymbolName: recording ? "record.circle.fill" : "waveform", accessibilityDescription: recording ? "Murmur meeting recording" : "Murmur")
+            self.statusItem.button?.toolTip = recording ? "Murmur · meeting recording" : "Murmur"
         }
         // A deliberate launch must have a visible result, including after setup.
         showSettings()
@@ -109,11 +116,34 @@ private let launchLog = Logger(subsystem: "com.steph.murmur", category: "launch"
         showSettings()
         return true
     }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard controller?.meetings.busy == true else { return .terminateNow }
+        Task { @MainActor in
+            await controller.meetings.stop()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
     func applicationWillTerminate(_ notification: Notification) { controller?.cancel(); controller?.keyboard.stop() }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }
 @main struct MurmurMain {
     @MainActor static func main() {
+        if CommandLine.arguments.contains("--check-meeting-ai") {
+            Task { @MainActor in
+                do {
+                    let ai = MeetingAI(); let models = try await ai.models()
+                    guard let model = models.first else { print("No local AI model installed"); exit(1) }
+                    var sample = Meeting()
+                    sample.segments = [MeetingSegment(start: 0, source: .microphone, text: "We decided to launch on Friday. Alex will send the checklist tomorrow. The budget is still undecided.")]
+                    let summary = try await ai.generate(meeting: sample, model: model)
+                    let answer = try await ai.generate(meeting: sample, model: model, question: "Who sends the checklist?")
+                    guard summary.lowercased().contains("friday"), answer.lowercased().contains("alex") else { print("Local AI check failed"); exit(1) }
+                    print("Local summary and question checks passed using \(model)"); exit(0)
+                } catch { print("Local AI check failed: \(error.localizedDescription)"); exit(1) }
+            }
+            CFRunLoopRun(); return
+        }
         if CommandLine.arguments.contains("--check-speech-support") {
             let choice = WhisperModelChoice.saved; print("Whisper model \(choice.rawValue): \(SpeechModelManager.isDownloaded(choice) ? "downloaded" : "not downloaded") at \(SpeechModelManager.modelFolder(for: choice).path)"); print("Automatic microphone: \(AudioRecorder.automaticDescription)")
             return

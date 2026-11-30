@@ -26,6 +26,7 @@ struct UsageStats: Equatable {
 }
 
 @MainActor final class DictationController: ObservableObject {
+    lazy var meetings = MeetingController(dictation: self)
     let store: Store
     let keyboard = KeyboardManager()
     private let audio = AudioRecorder()
@@ -67,7 +68,7 @@ struct UsageStats: Equatable {
             switch action { case .start: self.start(); case .stop: self.finish(); case .cancel: self.cancel(); case .cancelScheduledStop: self.handsFree = true; default: break }
         }
         keyboard.onPasteLast = { [weak self] in self?.pasteLast() }
-        keyboard.allowsDictationGestures = { [weak self] in self?.isCapturingNote != true }
+        keyboard.allowsDictationGestures = { [weak self] in self?.isCapturingNote != true && self?.meetings.busy != true }
         keyboard.onAvailability = { [weak self] in self?.keyboardAvailable = $0 }
         audio.onLevel = { [weak self] value in Task { @MainActor in self?.level = value } }
         audio.onChunkAvailable = { [weak self] in Task { @MainActor [weak self] in self?.drainAudioChunks() } }
@@ -82,7 +83,7 @@ struct UsageStats: Equatable {
         keyboard.settings = store.settings; keyboard.start()
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
-            workspaceTokens.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.cancel() } })
+            workspaceTokens.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in await self?.meetings.stop(); self?.cancel() } })
         }
         workspaceTokens.append(center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.keyboard.start() } })
     }
@@ -120,6 +121,7 @@ struct UsageStats: Equatable {
     }
 
     private func start(capturingNote: Bool = false) {
+        guard !meetings.busy else { return }
         guard let token = gate.begin() else { dictationLog.notice("Start ignored: still \(self.phase.rawValue, privacy: .public)"); return }
         dismiss?.cancel(); chunkTask?.cancel(); chunkTask = nil; stopWhenReady = false; result = ""; message = ""; level = 0
         destination = nil
@@ -281,6 +283,7 @@ struct UsageStats: Equatable {
     /// ⌃⌘V: pastes the last dictation again wherever the cursor is now.
     func pasteLast() {
         guard !isCapturingNote else { return }
+        if meetings.busy { return }
         if busy { cancel() }
         let text = lastTranscript.isEmpty && !isNoteSession ? result : lastTranscript
         guard !text.isEmpty else { NSSound.beep(); return }
