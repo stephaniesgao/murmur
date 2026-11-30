@@ -4,6 +4,8 @@ import Combine
 import MurmurCore
 
 @MainActor final class MeetingController: ObservableObject {
+    let calendar = MeetingCalendar()
+    var openTranscriber: ((UUID) -> Void)?
     enum State { case idle, preparing, recording, paused, finishing }
     @Published private(set) var meetings: [Meeting] = []
     @Published private(set) var state: State = .idle
@@ -48,6 +50,22 @@ import MurmurCore
     func create() {
         guard !busy else { selectedID = activeID; return }
         let meeting = Meeting(); save(meeting); selectedID = meeting.id
+    }
+    func newTranscriber(event: ScheduledMeeting? = nil, startRecording: Bool = false) {
+        guard !dictation.busy else { error = "Finish dictation before opening a meeting transcriber."; return }
+        if busy, let id = activeID { openTranscriber?(id); return }
+        let event = event ?? calendar.suggested
+        if let event, let existing = meetings.first(where: { $0.calendarEventID == event.id }) {
+            selectedID = existing.id
+        } else {
+            create()
+            if let event, let id = selectedID {
+                edit(id) { $0.title = event.title; $0.calendarEventID = event.id; $0.meetingURL = event.joinURL }
+            }
+        }
+        guard let id = selectedID else { return }
+        openTranscriber?(id)
+        if startRecording { Task { await self.start(includeSystem: true) } }
     }
     func edit(_ id: UUID, _ change: (inout Meeting) -> Void) {
         guard var meeting = meetings.first(where: { $0.id == id }) else { return }

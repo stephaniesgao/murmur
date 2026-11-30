@@ -108,6 +108,42 @@ final class LocalCleanupTests: XCTestCase {
     }
 }
 
+final class CalendarTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1796040000)
+    private func event(_ extra: String = "", start: String = "2026-11-30T09:00:00-03:00", end: String = "2026-11-30T10:00:00-03:00") throws -> GoogleCalendarEvent {
+        let text = "{\"id\":\"meeting\",\"summary\":\"Planning\",\"start\":{\"dateTime\":\"\(start)\"},\"end\":{\"dateTime\":\"\(end)\"}\(extra)}"
+        return try JSONDecoder().decode(GoogleCalendarEvent.self, from: Data(text.utf8))
+    }
+    func testMeetingLinksDoNotOpenArbitraryURLs() {
+        XCTAssertNil(ScheduledMeeting.conferenceURL(in: "https://zoom.us.evil.example/meeting http://meet.google.com/abc"))
+        XCTAssertEqual(ScheduledMeeting.conferenceURL(in: "Join https://meet.google.com/abc-defg-hij")?.host, "meet.google.com")
+        XCTAssertEqual(ScheduledMeeting.conferenceURL(in: "https://company.zoom.us/j/123")?.host, "company.zoom.us")
+    }
+    func testDeclinedCancelledAndAllDayEventsAreExcluded() throws {
+        let declined = try event(",\"attendees\":[{\"self\":true,\"responseStatus\":\"declined\"}]")
+        XCTAssertNil(declined.scheduled(calendarID: "primary", calendarName: "Work", now: now))
+        let cancelled = try event(",\"status\":\"cancelled\"")
+        XCTAssertNil(cancelled.scheduled(calendarID: "primary", calendarName: "Work", now: now))
+        let allDay = try JSONDecoder().decode(GoogleCalendarEvent.self, from: Data("{\"id\":\"holiday\",\"start\":{\"date\":\"2026-11-30\"},\"end\":{\"date\":\"2026-12-01\"}}".utf8))
+        XCTAssertNil(allDay.scheduled(calendarID: "primary", calendarName: "Work", now: now))
+    }
+    func testRecurringMeetingsAndTimezoneOffsets() throws {
+        let first = try XCTUnwrap(event().scheduled(calendarID: "primary", calendarName: "Work", now: now))
+        XCTAssertEqual(first.start, Date(timeIntervalSince1970: 1796040000))
+        XCTAssertTrue(first.isCurrent(at: now)); XCTAssertFalse(first.isCurrent(at: first.end))
+        let next = try XCTUnwrap(event(start: "2026-12-01T09:00:00-03:00", end: "2026-12-01T10:00:00-03:00").scheduled(calendarID: "primary", calendarName: "Work", now: now))
+        XCTAssertFalse(first.id == next.id)
+        XCTAssertTrue(next.isStartingSoon(at: next.start.addingTimeInterval(-300)))
+        XCTAssertFalse(next.isStartingSoon(at: next.start.addingTimeInterval(-900)))
+    }
+    func testOldMeetingArchiveStillDecodes() throws {
+        let original = Meeting()
+        let data = try JSONEncoder().encode(original)
+        let decoded = try JSONDecoder().decode(Meeting.self, from: data)
+        XCTAssertEqual(decoded.id, original.id); XCTAssertNil(decoded.calendarEventID); XCTAssertNil(decoded.meetingURL)
+    }
+}
+
 final class MeetingTests: XCTestCase {
     func testArchivePreservesSeparateNotesAndTranscript() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -404,6 +440,10 @@ final class AudioProcessingTests: XCTestCase {
         print("Check: LocalCleanupTests.testBrowserDoesNotReadTabs"); LocalCleanupTests().testBrowserDoesNotReadTabs()
         print("Check: LocalCleanupTests.testCodeCategory"); LocalCleanupTests().testCodeCategory()
         print("Check: LocalCleanupTests.testAsyncLocalCleanup"); try await LocalCleanupTests().testAsyncLocalCleanup()
+        print("Check: CalendarTests.testMeetingLinksDoNotOpenArbitraryURLs"); CalendarTests().testMeetingLinksDoNotOpenArbitraryURLs()
+        print("Check: CalendarTests.testDeclinedCancelledAndAllDayEventsAreExcluded"); try CalendarTests().testDeclinedCancelledAndAllDayEventsAreExcluded()
+        print("Check: CalendarTests.testRecurringMeetingsAndTimezoneOffsets"); try CalendarTests().testRecurringMeetingsAndTimezoneOffsets()
+        print("Check: CalendarTests.testOldMeetingArchiveStillDecodes"); try CalendarTests().testOldMeetingArchiveStillDecodes()
         print("Check: MeetingTests.testArchivePreservesSeparateNotesAndTranscript"); try MeetingTests().testArchivePreservesSeparateNotesAndTranscript()
         print("Check: MeetingTests.testCorruptMeetingsCannotBeOverwritten"); try MeetingTests().testCorruptMeetingsCannotBeOverwritten()
         print("Check: MeetingTests.testTranscriptChronologyAndSources"); MeetingTests().testTranscriptChronologyAndSources()
@@ -422,7 +462,7 @@ final class AudioProcessingTests: XCTestCase {
         print("Check: AudioProcessingTests.testChunkPlannerIgnoresShortRecordings"); AudioProcessingTests().testChunkPlannerIgnoresShortRecordings()
         print("Check: AudioProcessingTests.testChunkPlannerSplitsOnPause"); AudioProcessingTests().testChunkPlannerSplitsOnPause()
         print("Check: AudioProcessingTests.testChunkPlannerSplitsContinuousSpeechAtMaxLength"); AudioProcessingTests().testChunkPlannerSplitsContinuousSpeechAtMaxLength()
- print("91 checks, \(failureCount) failures")
+ print("95 checks, \(failureCount) failures")
  if failureCount > 0 { exit(1) }
  }
 }

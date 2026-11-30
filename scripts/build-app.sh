@@ -13,6 +13,13 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp ".build/$configuration/Murmur" "$app/Contents/MacOS/Murmur"
 cp Info.plist "$app/Contents/Info.plist"
 cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
+# Include AppAuth's privacy manifests and license in the distributed app.
+for resource in .build/"$configuration"/AppAuth_*.bundle; do
+  if [[ -d "$resource" ]]; then cp -R "$resource" "$app/Contents/Resources/"; fi
+done
+if [[ -f .build/checkouts/AppAuth-iOS/LICENSE ]]; then
+  cp .build/checkouts/AppAuth-iOS/LICENSE "$app/Contents/Resources/AppAuth-LICENSE.txt"
+fi
 plist="$app/Contents/Info.plist"
 if [[ -n "${MURMUR_SHORT_VERSION:-}" ]]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $MURMUR_SHORT_VERSION" "$plist"

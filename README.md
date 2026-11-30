@@ -33,7 +33,7 @@ Fn is monitored as a modifier flag through a passive event tap. Murmur does not 
 
 ## Local meeting notetaker
 
-Open **Notes** in the main sidebar. Create a meeting, name it, then choose **Call + microphone** for online calls or **In person** for microphone-only conversations. Let participants know before recording. Call mode needs macOS Screen & System Audio Recording permission; headphones prevent the microphone from picking up the call a second time.
+Open **Notes** in the main sidebar. **New note** opens a separate meeting transcriber with the Transcript tab selected. Start recording there; use the note menu for microphone-only conversations. Let participants know before recording. Call mode needs macOS Screen & System Audio Recording permission; headphones prevent the microphone from picking up the call a second time.
 
 - **My notes:** type your own thoughts while listening. Changes save automatically and stay separate from generated text.
 - **Transcript:** local Whisper transcribes audio in chunks while the meeting runs. Source labels distinguish **You** from **Call audio**; remote speakers are not individually identified. Timestamps are approximate chunk start times.
@@ -50,7 +50,21 @@ Meetings save in `~/Library/Application Support/Murmur/meetings.json`, independe
 
 The **Voice notes** button keeps the earlier microphone-to-note workflow available. Those notes remain in `notes.json`; this upgrade does not migrate or overwrite them.
 
-The meeting workflow was informed by the public [Wispr Notetaker recording documentation](https://docs.wisprflow.ai/articles/9238501024-recording-a-meeting-with-notetaker-beta), [Wispr editor documentation](https://docs.wisprflow.ai/articles/9406970664-meeting-notes-and-the-editor-in-notetaker-beta), and [Granola's meeting-notes guide](https://www.granola.ai/blog/how-to-use-ai-to-take-meeting-notes-a-step-by-step-guide-for-2026). Murmur uses its own interface and a local processing pipeline. Calendar integration, automatic call detection, individual remote-speaker identification, cloud sharing, team workspaces and cross-meeting AI chat are not included.
+### Google Calendar
+
+Choose **Connect Google Calendar** in Notes. Murmur signs in directly through Google's browser OAuth flow and asks only for read-only events and calendar-list scopes. Choose which calendars appear in Upcoming meetings. It refreshes every minute, names a new transcript after the single current/imminent meeting when unambiguous, and shows a small **Start notes** reminder. It does not infer that you joined a call from a calendar entry, and does not begin recording automatically. Start opens the transcriber and records; Join opens a recognized conference link.
+
+Google requires a one-time OAuth registration for this development app:
+
+1. Create or select a dedicated Google Cloud project and enable **Google Calendar API**.
+2. In **Google Auth Platform**, configure the app name as Murmur, your support/developer email, and the audience. For a personal testing app, add your Google account under Test users.
+3. Create an OAuth client of type **Desktop app**, named **Murmur Desktop**. Download its JSON credentials.
+4. In Murmur's Google Calendar settings, expand **Google app setup** and import that JSON. Alternatively enter the public client ID and the client secret locally if Google supplies one. Do not commit credentials or paste secrets into chat.
+5. Choose **Sign in with Google** and personally approve Google's consent screen.
+
+AppAuth 3.0.0 handles authorization-code flow, PKCE/state validation, the loopback callback and refresh tokens. Credentials and tokens stay in Keychain. Upcoming events are held in memory; a meeting title, occurrence ID and conference link are saved only when linked to a note. Disconnect clears local authorization; revoke access in your Google account to remove the provider grant too. Audio, transcripts, typed notes and summaries are never uploaded to Google Calendar. Google Calendar API access is the only new network use in this feature.
+
+The meeting workflow was informed by the public [Wispr Notetaker recording documentation](https://docs.wisprflow.ai/articles/9238501024-recording-a-meeting-with-notetaker-beta), [Wispr editor documentation](https://docs.wisprflow.ai/articles/9406970664-meeting-notes-and-the-editor-in-notetaker-beta), and [Granola's meeting-notes guide](https://www.granola.ai/blog/how-to-use-ai-to-take-meeting-notes-a-step-by-step-guide-for-2026). Murmur uses its own interface and a local processing pipeline. Individual remote-speaker identification, automatic detection of call-app activity, cloud sharing, team workspaces and cross-meeting AI chat are not included.
 
 ## Recognition and cleanup
 

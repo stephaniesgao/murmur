@@ -16,6 +16,11 @@ private let launchLog = Logger(subsystem: "com.steph.murmur", category: "launch"
     private var overlay: Overlay!
     private var settingsWindow: NSWindow?
     private var notesWindow: NSWindow?
+    private var transcriberWindow: NSWindow?
+    private var transcriberID: UUID?
+    private var calendarSubscription: AnyCancellable?
+    private var calendarPrompt: NSPanel?
+    private var shownMeetingPrompts = Set<String>()
     private static let reopenNotification = Notification.Name("com.steph.murmur.showSettings")
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -34,6 +39,7 @@ private let launchLog = Logger(subsystem: "com.steph.murmur", category: "launch"
         // for inactive apps, so this observer must ask for immediate delivery.
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(handleReopenNotification(_:)), name: Self.reopenNotification, object: nil, suspensionBehavior: .deliverImmediately)
         store = Store(); let models = SpeechModelManager(); controller = DictationController(store: store, models: models); models.prepare(); overlay = Overlay(controller: controller)
+        controller.meetings.openTranscriber = { [weak self] id in self?.showTranscriber(id) }
         updater = UpdateManager()
         updater.setAutoCheck(store.settings.autoCheckUpdates)
         updateSettingSubscription = store.$settings.map(\.autoCheckUpdates).removeDuplicates().sink { [weak self] enabled in
@@ -66,6 +72,10 @@ private let launchLog = Logger(subsystem: "com.steph.murmur", category: "launch"
             let recording = state == .recording
             self.statusItem.button?.image = NSImage(systemSymbolName: recording ? "record.circle.fill" : "waveform", accessibilityDescription: recording ? "Murmur meeting recording" : "Murmur")
             self.statusItem.button?.toolTip = recording ? "Murmur · meeting recording" : "Murmur"
+        }
+        calendarSubscription = controller.meetings.calendar.$events.dropFirst().sink { [weak self] _ in
+            // Read after @Published has committed the new event array.
+            Task { @MainActor in self?.suggestMeeting() }
         }
         // A deliberate launch must have a visible result, including after setup.
         showSettings()
@@ -102,6 +112,40 @@ private let launchLog = Logger(subsystem: "com.steph.murmur", category: "launch"
             notesWindow = window
         }
         if let window = notesWindow { present(window) }
+    }
+    private func showTranscriber(_ id: UUID) {
+        let window: NSWindow
+        if let existing = transcriberWindow { window = existing }
+        else {
+            window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 620),
+                styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+            window.title = "Murmur · Meeting transcriber"; window.isReleasedWhenClosed = false
+            window.contentMinSize = NSSize(width: 500, height: 430)
+            window.collectionBehavior.formUnion([.moveToActiveSpace, .fullScreenAuxiliary])
+            window.center(); transcriberWindow = window
+        }
+        if transcriberID != id {
+            window.contentView = NSHostingView(rootView: MeetingTranscriberView(controller: controller, id: id))
+            transcriberID = id
+        }
+        present(window)
+    }
+    private func suggestMeeting() {
+        guard !controller.meetings.busy, let event = controller.meetings.calendar.suggested else {
+            calendarPrompt?.orderOut(nil); return
+        }
+        guard !shownMeetingPrompts.contains(event.id) else { return }
+        shownMeetingPrompts.insert(event.id)
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 140),
+            styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.title = "Murmur"; panel.isReleasedWhenClosed = false; panel.level = .floating
+        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        panel.contentView = NSHostingView(rootView: CalendarMeetingPrompt(event: event, start: { [weak self] in
+            self?.calendarPrompt?.orderOut(nil)
+            self?.controller.meetings.newTranscriber(event: event, startRecording: true)
+        }, dismiss: { [weak self] in self?.calendarPrompt?.orderOut(nil) }))
+        if let frame = NSScreen.main?.visibleFrame { panel.setFrameOrigin(NSPoint(x: frame.maxX - 380, y: frame.minY + 24)) }
+        calendarPrompt?.orderOut(nil); calendarPrompt = panel; panel.orderFrontRegardless()
     }
     private func present(_ window: NSWindow) {
         if window.isMiniaturized { window.deminiaturize(nil) }

@@ -40,6 +40,8 @@ public struct Meeting: Codable, Equatable, Identifiable, Sendable {
     public var template: MeetingTemplate = .general
     public var segments: [MeetingSegment] = []
     public var messages: [MeetingMessage] = []
+    public var calendarEventID: String?
+    public var meetingURL: URL?
     public var duration: Double = 0
     public init() {}
     public var transcript: String {
