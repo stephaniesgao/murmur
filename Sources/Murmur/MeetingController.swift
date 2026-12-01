@@ -35,6 +35,7 @@ import MurmurCore
     private var timer: Task<Void, Never>?
     private var token = UUID()
     private var queuedSeconds: Double = 0
+    private var languageSession = MeetingLanguageSession()
     var busy: Bool { state != .idle }
     var selected: Meeting? { meetings.first { $0.id == selectedID } }
     init(dictation: DictationController) {
@@ -89,6 +90,7 @@ import MurmurCore
             if selectedID == nil { create() }
             activeID = selectedID
             previousDuration = selected?.duration ?? 0
+            languageSession = MeetingLanguageSession(language: selected?.language ?? "en")
         }
         guard let id = activeID else { return }
         selectedID = id; self.includeSystem = includeSystem
@@ -146,14 +148,18 @@ import MurmurCore
         guard !samples.isEmpty, AudioSampleUtils.peakRMS(samples) > 0.003, let id = activeID else { return }
         let seconds = Double(samples.count) / 16000
         queuedSeconds += seconds
-        let previous = pipeline, current = token, options = dictation.store.settings
+        let previous = pipeline, current = token
+        var options = dictation.store.settings
+        // Meeting language is independent of the dictation auto-detect preference.
+        options.language = ""
         pipeline = Task { [weak self] in
             await previous?.value
             guard let self, self.token == current else { return }
             defer { self.queuedSeconds = max(0, self.queuedSeconds - seconds) }
             do {
-                let output = try await self.dictation.models.transcribe(samples: AudioSampleUtils.trimSilence(samples), settings: options, allowEmpty: true)
+                let output = try await self.dictation.models.transcribe(samples: AudioSampleUtils.trimSilence(samples), settings: options, languageHint: self.languageSession.languageHint, allowEmpty: true, meetingAudio: true)
                 guard self.token == current, !output.text.isEmpty else { return }
+                self.languageSession.accept(text: output.text, detectedLanguage: output.detectedLanguage)
                 self.edit(id) { meeting in
                     meeting.segments.append(MeetingSegment(start: offset, source: source, text: output.text))
                     meeting.duration = max(meeting.duration, offset + seconds)

@@ -183,6 +183,42 @@ private let launchLog = Logger(subsystem: "com.steph.murmur", category: "launch"
 }
 @main struct MurmurMain {
     @MainActor static func main() {
+        if let index = CommandLine.arguments.firstIndex(of: "--check-meeting-speech"), CommandLine.arguments.count > index + 1 {
+            let path = CommandLine.arguments[index + 1]
+            Task { @MainActor in
+                do {
+                    // Diagnostic input is raw 16 kHz mono signed 16-bit PCM; no microphone capture.
+                    let data = try Data(contentsOf: URL(fileURLWithPath: path))
+                    guard !data.isEmpty, data.count % 2 == 0 else { throw DictationError.message("Invalid PCM fixture") }
+                    let pcm: [Int16] = data.withUnsafeBytes { bytes in
+                        stride(from: 0, to: bytes.count, by: 2).map { Int16(littleEndian: bytes.loadUnaligned(fromByteOffset: $0, as: Int16.self)) }
+                    }
+                    let models = SpeechModelManager(); models.prepare()
+                    print("Loading local Whisper for the audio check…")
+                    for _ in 0..<2400 {
+                        if models.isReady { break }
+                        if case .failed(let message) = models.state { throw DictationError.message(message) }
+                        try await Task.sleep(nanoseconds: 50_000_000)
+                    }
+                    var settings = DictationSettings(); settings.language = ""
+                    var session = MeetingLanguageSession(language: "en")
+                    for _ in 0..<2 {
+                        let result = try await models.transcribe(samples: AudioSampleUtils.pcm16ToFloat(pcm), settings: settings,
+                            languageHint: session.languageHint, allowEmpty: true, meetingAudio: true)
+                        session.accept(text: result.text, detectedLanguage: result.detectedLanguage)
+                        guard result.text.lowercased().contains("friday"), result.text.lowercased().contains("alex"), result.detectedLanguage == "en" else {
+                            throw DictationError.message("English fixture was not transcribed correctly: \(result.text)")
+                        }
+                        print("English chunk passed: \(result.text)")
+                    }
+                    let silent = try await models.transcribe(samples: [Float](repeating: 0, count: 160_000), settings: settings,
+                        languageHint: session.languageHint, allowEmpty: true, meetingAudio: true)
+                    guard silent.text.isEmpty else { throw DictationError.message("Silence produced text") }
+                    print("Meeting speech check passed: two English chunks and silence, using \(models.choice.rawValue)"); exit(0)
+                } catch { print("Meeting speech check failed: \(error.localizedDescription)"); exit(1) }
+            }
+            RunLoop.main.run(); return
+        }
         if CommandLine.arguments.contains("--check-meeting-ai") {
             Task { @MainActor in
                 do {

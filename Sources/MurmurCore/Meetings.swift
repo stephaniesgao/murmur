@@ -42,6 +42,8 @@ public struct Meeting: Codable, Equatable, Identifiable, Sendable {
     public var messages: [MeetingMessage] = []
     public var calendarEventID: String?
     public var meetingURL: URL?
+    /// nil in older notes means the stable English default; empty means detect once.
+    public var language: String?
     public var duration: Double = 0
     public init() {}
     public var transcript: String {

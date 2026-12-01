@@ -175,23 +175,26 @@ enum WhisperModelChoice: String, CaseIterable, Identifiable, Sendable {
         samples: [Float],
         settings: DictationSettings,
         languageHint: String? = nil,
-        allowEmpty: Bool = false
+        allowEmpty: Bool = false,
+        meetingAudio: Bool = false
     ) async throws -> TranscriptionOutput {
         let kit = try await readyKit()
         try Task.checkCancellation()
         let configuredLanguage = settings.language.isEmpty ? nil : settings.language
         let effectiveLanguage = configuredLanguage ?? languageHint
         var options = DecodingOptions(
+            task: .transcribe,
             language: effectiveLanguage,
             temperature: 0,
-            temperatureFallbackCount: 1, // Cap retries at 1 (default 5 causes 2-6x latency spikes)
+            temperatureFallbackCount: meetingAudio ? 0 : 1, // Keep meeting chunks deterministic.
             usePrefillPrompt: true,
             detectLanguage: effectiveLanguage == nil,
             skipSpecialTokens: true,
             withoutTimestamps: true,
             windowClipTime: samples.count <= AudioSampleUtils.sampleRate ? 0 : 1.0,
+            suppressBlank: meetingAudio,
             firstTokenLogProbThreshold: nil, // Avoid spurious fallback loops on short/quiet starts
-            noSpeechThreshold: nil, // short phrases like “sounds good” were being dropped as silence
+            noSpeechThreshold: meetingAudio ? 0.6 : nil, // Silence filtering for meetings; retain short dictation phrases.
             chunkingStrategy: .vad
         )
         // Dictionary spellings become a prompt, which nudges Whisper toward those spellings.

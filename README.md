@@ -66,6 +66,8 @@ Use **Add Google account** to keep personal and work calendars connected togethe
 
 AppAuth 3.0.0 handles authorization-code flow, PKCE/state validation, the loopback callback and refresh tokens. Credentials and tokens stay in Keychain. Upcoming events are held in memory; a meeting title, occurrence ID and conference link are saved only when linked to a note. Disconnect clears local authorization; revoke access in your Google account to remove the provider grant too. Audio, transcripts, typed notes and summaries are never uploaded to Google Calendar. Google Calendar API access is the only new network use in this feature.
 
+Meeting transcripts have a **Copy transcript** button and selectable text. **Language** defaults to English; choose another language before recording, or choose **Auto · detect once** to keep the first detected language for both microphone and call audio throughout that recording session. Meetings use the same free OpenAI Whisper models locally, with silence filtering enabled.
+
 The meeting workflow was informed by the public [Wispr Notetaker recording documentation](https://docs.wisprflow.ai/articles/9238501024-recording-a-meeting-with-notetaker-beta), [Wispr editor documentation](https://docs.wisprflow.ai/articles/9406970664-meeting-notes-and-the-editor-in-notetaker-beta), and [Granola's meeting-notes guide](https://www.granola.ai/blog/how-to-use-ai-to-take-meeting-notes-a-step-by-step-guide-for-2026). Murmur uses its own interface and a local processing pipeline. Individual remote-speaker identification, automatic detection of call-app activity, cloud sharing, team workspaces and cross-meeting AI chat are not included.
 
 ## Recognition and cleanup

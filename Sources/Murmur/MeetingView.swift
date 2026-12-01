@@ -209,6 +209,7 @@ private struct MeetingDetail: View {
     @State private var transcriptQuery = ""
     @State private var confirmsDelete = false
     @State private var confirmsRegenerate = false
+    @State private var copiedTranscript = false
     private let tabs = ["Notes", "Summary", "Transcript"]
     private var meeting: Meeting { meetings.meetings.first { $0.id == id } ?? Meeting() }
     private var active: Bool { meetings.activeID == id }
@@ -314,7 +315,28 @@ private struct MeetingDetail: View {
         }
     }
     private var transcript: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Picker("Language", selection: Binding(get: { meeting.language ?? "en" }, set: { value in meetings.edit(id) { $0.language = value } })) {
+                    Text("English").tag("en")
+                    Text("Spanish").tag("es")
+                    Text("Chinese").tag("zh")
+                    Text("French").tag("fr")
+                    Text("German").tag("de")
+                    Text("Japanese").tag("ja")
+                    Text("Portuguese").tag("pt")
+                    Text("Korean").tag("ko")
+                    Text("Hindi").tag("hi")
+                    Text("Auto · detect once").tag("")
+                }.font(.system(size: 12)).frame(maxWidth: 200).disabled(active)
+                Spacer(minLength: 4)
+                Button {
+                    copy(meeting.transcript); copiedTranscript = true
+                } label: { Label(copiedTranscript ? "Copied" : "Copy transcript", systemImage: copiedTranscript ? "checkmark" : "doc.on.doc") }
+                    .buttonStyle(PillButtonStyle(prominent: false, compact: true)).disabled(meeting.transcript.isEmpty)
+                    .onChange(of: meeting.transcript) { _ in copiedTranscript = false }
+            }
+            Text("OpenAI Whisper · on this Mac").font(.system(size: 10)).foregroundStyle(Theme.muted)
             if !meeting.segments.isEmpty { NoteSearchField(placeholder: "Find in transcript", text: $transcriptQuery) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {

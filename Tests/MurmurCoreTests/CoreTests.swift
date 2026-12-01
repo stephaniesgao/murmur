@@ -144,6 +144,31 @@ final class CalendarTests: XCTestCase {
     }
 }
 
+final class MeetingLanguageTests: XCTestCase {
+    func testEnglishDoesNotFollowChunkGuesses() {
+        var session = MeetingLanguageSession()
+        session.accept(text: "Hello", detectedLanguage: "es")
+        XCTAssertEqual(session.languageHint, "en")
+    }
+    func testAutoLocksAcrossChunksAndIgnoresSilence() {
+        var session = MeetingLanguageSession(language: "")
+        session.accept(text: "  ", detectedLanguage: "zh")
+        XCTAssertNil(session.languageHint)
+        session.accept(text: "Hello everyone", detectedLanguage: "en")
+        session.accept(text: "A later chunk", detectedLanguage: "fr")
+        XCTAssertEqual(session.languageHint, "en")
+        XCTAssertNil(MeetingLanguageSession(language: "").languageHint)
+        XCTAssertEqual(MeetingLanguageSession(language: "es").languageHint, "es")
+    }
+    func testLanguageArchiveCompatibility() throws {
+        let old = try JSONEncoder().encode(Meeting())
+        XCTAssertNil(try JSONDecoder().decode(Meeting.self, from: old).language)
+        var meeting = Meeting(); meeting.language = "es"
+        let loaded = try JSONDecoder().decode(Meeting.self, from: JSONEncoder().encode(meeting))
+        XCTAssertEqual(loaded.language, "es")
+    }
+}
+
 final class MeetingTests: XCTestCase {
     func testArchivePreservesSeparateNotesAndTranscript() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -444,6 +469,9 @@ final class AudioProcessingTests: XCTestCase {
         print("Check: CalendarTests.testDeclinedCancelledAndAllDayEventsAreExcluded"); try CalendarTests().testDeclinedCancelledAndAllDayEventsAreExcluded()
         print("Check: CalendarTests.testRecurringMeetingsAndTimezoneOffsets"); try CalendarTests().testRecurringMeetingsAndTimezoneOffsets()
         print("Check: CalendarTests.testOldMeetingArchiveStillDecodes"); try CalendarTests().testOldMeetingArchiveStillDecodes()
+        print("Check: MeetingLanguageTests.testEnglishDoesNotFollowChunkGuesses"); MeetingLanguageTests().testEnglishDoesNotFollowChunkGuesses()
+        print("Check: MeetingLanguageTests.testAutoLocksAcrossChunksAndIgnoresSilence"); MeetingLanguageTests().testAutoLocksAcrossChunksAndIgnoresSilence()
+        print("Check: MeetingLanguageTests.testLanguageArchiveCompatibility"); try MeetingLanguageTests().testLanguageArchiveCompatibility()
         print("Check: MeetingTests.testArchivePreservesSeparateNotesAndTranscript"); try MeetingTests().testArchivePreservesSeparateNotesAndTranscript()
         print("Check: MeetingTests.testCorruptMeetingsCannotBeOverwritten"); try MeetingTests().testCorruptMeetingsCannotBeOverwritten()
         print("Check: MeetingTests.testTranscriptChronologyAndSources"); MeetingTests().testTranscriptChronologyAndSources()
@@ -462,7 +490,7 @@ final class AudioProcessingTests: XCTestCase {
         print("Check: AudioProcessingTests.testChunkPlannerIgnoresShortRecordings"); AudioProcessingTests().testChunkPlannerIgnoresShortRecordings()
         print("Check: AudioProcessingTests.testChunkPlannerSplitsOnPause"); AudioProcessingTests().testChunkPlannerSplitsOnPause()
         print("Check: AudioProcessingTests.testChunkPlannerSplitsContinuousSpeechAtMaxLength"); AudioProcessingTests().testChunkPlannerSplitsContinuousSpeechAtMaxLength()
- print("95 checks, \(failureCount) failures")
+ print("98 checks, \(failureCount) failures")
  if failureCount > 0 { exit(1) }
  }
 }
