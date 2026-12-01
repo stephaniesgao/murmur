@@ -409,7 +409,7 @@ struct MeetingTranscriberView: View {
                 Text("/ Meeting note").font(.system(size: 12)).foregroundStyle(Theme.muted)
                 Spacer()
                 Image(systemName: "lock").font(.system(size: 11)).foregroundStyle(Theme.muted).accessibilityLabel("Saved on this Mac")
-            }.padding(.horizontal, 30).padding(.top, 24)
+            }.padding(.horizontal, 30).padding(.top, 40)
             MeetingDetail(meetings: controller.meetings, dictation: controller, id: id, openAISettings: { showsAI = true }, initialTab: "Transcript")
         }.background(Theme.background).foregroundStyle(Theme.ink).tint(Theme.accent)
         .sheet(isPresented: $showsAI) {

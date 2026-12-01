@@ -89,8 +89,7 @@ private let launchLog = Logger(subsystem: "com.steph.murmur", category: "launch"
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 600), styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
             window.title = "Murmur"; window.isReleasedWhenClosed = false
             // Let the custom sidebar run under a transparent title bar.
-            window.titlebarAppearsTransparent = true; window.titleVisibility = .hidden
-            window.isMovableByWindowBackground = true
+            applyMurmurWindowStyle(window)
             // Open on the Space the user is looking at, not the one it was last on, including
             // over a full-screen app; otherwise it stays hidden on the desktop Space.
             window.collectionBehavior.formUnion([.moveToActiveSpace, .fullScreenAuxiliary])
@@ -104,6 +103,7 @@ private let launchLog = Logger(subsystem: "com.steph.murmur", category: "launch"
         if notesWindow == nil {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 500), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
             window.title = "Murmur Notes"
+            applyMurmurWindowStyle(window)
             window.isReleasedWhenClosed = false
             window.contentMinSize = NSSize(width: 580, height: 380)
             window.collectionBehavior.formUnion([.moveToActiveSpace, .fullScreenAuxiliary])
@@ -120,6 +120,7 @@ private let launchLog = Logger(subsystem: "com.steph.murmur", category: "launch"
             window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 620),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
             window.title = "Murmur · Meeting transcriber"; window.isReleasedWhenClosed = false
+            applyMurmurWindowStyle(window)
             window.contentMinSize = NSSize(width: 500, height: 430)
             window.collectionBehavior.formUnion([.moveToActiveSpace, .fullScreenAuxiliary])
             window.center(); transcriberWindow = window
@@ -139,6 +140,7 @@ private let launchLog = Logger(subsystem: "com.steph.murmur", category: "launch"
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 140),
             styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.title = "Murmur"; panel.isReleasedWhenClosed = false; panel.level = .floating
+        applyMurmurWindowStyle(panel)
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.contentView = NSHostingView(rootView: CalendarMeetingPrompt(event: event, start: { [weak self] in
             self?.calendarPrompt?.orderOut(nil)
@@ -146,6 +148,14 @@ private let launchLog = Logger(subsystem: "com.steph.murmur", category: "launch"
         }, dismiss: { [weak self] in self?.calendarPrompt?.orderOut(nil) }))
         if let frame = NSScreen.main?.visibleFrame { panel.setFrameOrigin(NSPoint(x: frame.maxX - 380, y: frame.minY + 24)) }
         calendarPrompt?.orderOut(nil); calendarPrompt = panel; panel.orderFrontRegardless()
+    }
+    /// Keep meeting windows on the same edge-to-edge surface as the main app.
+    private func applyMurmurWindowStyle(_ window: NSWindow) {
+        window.styleMask.insert(.fullSizeContentView)
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.isMovableByWindowBackground = true
+        window.backgroundColor = NSColor(Theme.background)
     }
     private func present(_ window: NSWindow) {
         if window.isMiniaturized { window.deminiaturize(nil) }
