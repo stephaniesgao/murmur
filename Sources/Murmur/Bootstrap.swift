@@ -17,7 +17,6 @@ private let launchLog = Logger(subsystem: "com.steph.murmur", category: "launch"
     private var settingsWindow: NSWindow?
     private var notesWindow: NSWindow?
     private var transcriberWindow: NSWindow?
-    private var transcriberID: UUID?
     private var calendarSubscription: AnyCancellable?
     private var calendarPrompt: NSPanel?
     private var shownMeetingPrompts = Set<String>()
@@ -114,21 +113,21 @@ private let launchLog = Logger(subsystem: "com.steph.murmur", category: "launch"
         if let window = notesWindow { present(window) }
     }
     private func showTranscriber(_ id: UUID) {
+        // A meeting uses the actual app shell, including its sidebar and navigation.
+        // Keeping one shared view prevents popup and main-window styling from drifting.
         let window: NSWindow
         if let existing = transcriberWindow { window = existing }
         else {
-            window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 620),
-                styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-            window.title = "Murmur · Meeting transcriber"; window.isReleasedWhenClosed = false
+            window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 600),
+                styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
+            window.title = "Murmur"; window.isReleasedWhenClosed = false
             applyMurmurWindowStyle(window)
-            window.contentMinSize = NSSize(width: 500, height: 430)
             window.collectionBehavior.formUnion([.moveToActiveSpace, .fullScreenAuxiliary])
             window.center(); transcriberWindow = window
         }
-        if transcriberID != id {
-            window.contentView = NSHostingView(rootView: MeetingTranscriberView(controller: controller, id: id))
-            transcriberID = id
-        }
+        controller.meetings.selectedID = id
+        window.contentView = NSHostingView(rootView: SettingsView(controller: controller, store: store,
+            updater: updater, page: .notes, opensMeeting: true))
         present(window)
     }
     private func suggestMeeting() {

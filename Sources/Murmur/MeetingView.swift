@@ -13,8 +13,10 @@ struct NotesView: View {
     @State private var showsAISetup = false
     @State private var showsCalendarSetup = false
     @ObservedObject private var calendar: MeetingCalendar
-    init(controller: DictationController, store: Store) {
-        self.controller = controller; self.store = store
+    private let opensMeeting: Bool
+    init(controller: DictationController, store: Store, opensMeeting: Bool = false) {
+        self.controller = controller; self.store = store; self.opensMeeting = opensMeeting
+        _showsLibrary = State(initialValue: !opensMeeting)
         _meetings = ObservedObject(wrappedValue: controller.meetings)
         _calendar = ObservedObject(wrappedValue: controller.meetings.calendar)
     }
@@ -54,7 +56,7 @@ struct NotesView: View {
             }.foregroundStyle(Theme.muted).padding(.horizontal, 30).padding(.top, 40)
             if voiceNotes { VoiceNotesView(controller: controller, store: store) }
             else if !showsLibrary, let id = meetings.selectedID, meetings.selected != nil {
-                MeetingDetail(meetings: meetings, dictation: controller, id: id, openAISettings: { showsAISetup = true })
+                MeetingDetail(meetings: meetings, dictation: controller, id: id, openAISettings: { showsAISetup = true }, initialTab: opensMeeting ? "Transcript" : "Notes")
             } else { library }
             if !meetings.error.isEmpty {
                 HStack(alignment: .top) {
@@ -416,33 +418,6 @@ private struct MeetingDetail: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do { try meeting.markdown.write(to: url, atomically: true, encoding: .utf8) }
         catch { meetings.error = "Could not export meeting: \(error.localizedDescription)" }
-    }
-}
-
-struct MeetingTranscriberView: View {
-    @ObservedObject var controller: DictationController
-    let id: UUID
-    @State private var showsAI = false
-    var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            HStack(spacing: 10) {
-                Mascot(size: 30, listening: controller.meetings.activeID == id && controller.meetings.state == .recording)
-                Text("murmur").font(Theme.wordmark(17)).foregroundStyle(Theme.ink)
-                Text("/ Meeting note").font(.system(size: 12)).foregroundStyle(Theme.muted)
-                Spacer()
-                Image(systemName: "lock").font(.system(size: 11)).foregroundStyle(Theme.muted).accessibilityLabel("Saved on this Mac")
-            }.padding(.horizontal, 30).padding(.top, 40)
-            MeetingDetail(meetings: controller.meetings, dictation: controller, id: id, openAISettings: { showsAI = true }, initialTab: "Transcript")
-        }.background(Theme.background).foregroundStyle(Theme.ink).tint(Theme.accent)
-        .sheet(isPresented: $showsAI) {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Local AI").font(.headline)
-                Text("Summaries and answers use the downloaded model in Ollama on this Mac.")
-                Button("Open Ollama") { NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications/Ollama.app")) }
-                Button("Refresh models") { Task { await controller.meetings.refreshModels() } }
-                Button("Done") { showsAI = false }
-            }.padding(24).frame(width: 360).foregroundStyle(Theme.ink).background(Theme.background).buttonStyle(PillButtonStyle(prominent: false, compact: true))
-        }
     }
 }
 

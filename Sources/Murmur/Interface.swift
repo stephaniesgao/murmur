@@ -528,6 +528,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 }
 
 struct SettingsView: View {
+    private let opensMeeting: Bool
     @ObservedObject var controller: DictationController
     @ObservedObject var store: Store
     @ObservedObject var models: SpeechModelManager
@@ -545,12 +546,13 @@ struct SettingsView: View {
     @State private var newHint = ""
     private let refresh = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
-    init(controller: DictationController, store: Store, updater: UpdateManager, page: SettingsPage = .setup) {
+    init(controller: DictationController, store: Store, updater: UpdateManager, page: SettingsPage = .setup, opensMeeting: Bool = false) {
         _controller = ObservedObject(wrappedValue: controller)
         _store = ObservedObject(wrappedValue: store)
         _models = ObservedObject(wrappedValue: controller.models)
         _updater = ObservedObject(wrappedValue: updater)
         _page = State(initialValue: page)
+        self.opensMeeting = opensMeeting
     }
 
     var body: some View {
@@ -558,7 +560,7 @@ struct SettingsView: View {
             sidebar
             Rectangle().fill(Theme.line).frame(width: 1)
             if page == .notes {
-                NotesView(controller: controller, store: store)
+                NotesView(controller: controller, store: store, opensMeeting: opensMeeting)
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
