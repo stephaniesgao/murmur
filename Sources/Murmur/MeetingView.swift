@@ -13,9 +13,8 @@ struct NotesView: View {
     @State private var showsAISetup = false
     @State private var showsCalendarSetup = false
     @ObservedObject private var calendar: MeetingCalendar
-    private let opensMeeting: Bool
     init(controller: DictationController, store: Store, opensMeeting: Bool = false) {
-        self.controller = controller; self.store = store; self.opensMeeting = opensMeeting
+        self.controller = controller; self.store = store
         _showsLibrary = State(initialValue: !opensMeeting)
         _meetings = ObservedObject(wrappedValue: controller.meetings)
         _calendar = ObservedObject(wrappedValue: controller.meetings.calendar)
@@ -26,13 +25,19 @@ struct NotesView: View {
                 if !showsLibrary, !voiceNotes, meetings.selected != nil {
                     Button { showsLibrary = true } label: { Image(systemName: "chevron.left") }
                         .buttonStyle(.plain).accessibilityLabel("All notes")
+                    Text("All notes").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.muted)
                 }
+                if showsLibrary || voiceNotes || meetings.selected == nil {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(voiceNotes ? "Voice notes" : "Notes").font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.ink)
                     Text(voiceNotes ? "Quick thoughts, saved on this Mac." : "A little space for every conversation.")
                         .font(.system(size: 12.5)).foregroundStyle(Theme.muted)
                 }
+                }
                 Spacer()
+                if !showsLibrary, !voiceNotes, meetings.selected != nil {
+                    Label("Saved on this Mac", systemImage: "lock").font(.system(size: 10)).foregroundStyle(Theme.muted)
+                }
                 if !showsLibrary, meetings.selected != nil, !voiceNotes {
                     Button {
                         meetings.newTranscriber(); showsLibrary = true
@@ -56,7 +61,7 @@ struct NotesView: View {
             }.foregroundStyle(Theme.muted).padding(.horizontal, 30).padding(.top, 40)
             if voiceNotes { VoiceNotesView(controller: controller, store: store) }
             else if !showsLibrary, let id = meetings.selectedID, meetings.selected != nil {
-                MeetingDetail(meetings: meetings, dictation: controller, id: id, openAISettings: { showsAISetup = true }, initialTab: opensMeeting ? "Transcript" : "Notes")
+                MeetingDetail(meetings: meetings, dictation: controller, id: id, openAISettings: { showsAISetup = true }, initialTab: "Notes")
             } else { library }
             if !meetings.error.isEmpty {
                 HStack(alignment: .top) {
@@ -219,11 +224,11 @@ private struct MeetingDetail: View {
         Binding(get: { meeting[keyPath: key] }, set: { value in meetings.edit(id) { $0[keyPath: key] = value } })
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 20) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 8) {
                     TextField("Untitled note", text: binding(\.title))
-                        .font(.system(size: 22, weight: .semibold)).textFieldStyle(.plain).accessibilityLabel("Meeting title")
+                        .font(.system(size: 26, weight: .semibold)).textFieldStyle(.plain).accessibilityLabel("Meeting title")
                     Text(meeting.date.formatted(date: .abbreviated, time: .shortened))
                         .font(.system(size: 12)).foregroundStyle(Theme.muted)
                 }
@@ -244,15 +249,27 @@ private struct MeetingDetail: View {
                 } label: { Image(systemName: "ellipsis.circle").font(.system(size: 17)).foregroundStyle(Theme.muted) }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Note options")
             }
-            ChipPicker(options: tabs.map { (value: $0, label: $0) }, selection: $tab)
+            HStack(spacing: 24) {
+                ForEach(tabs, id: \.self) { item in
+                    Button { tab = item } label: {
+                        VStack(spacing: 10) {
+                            Text(item == "Notes" ? "My notes" : item)
+                                .font(.system(size: 12, weight: tab == item ? .semibold : .regular))
+                                .foregroundStyle(tab == item ? Theme.ink : Theme.muted)
+                            Rectangle().fill(tab == item ? Theme.accent : Color.clear).frame(height: 2)
+                        }.fixedSize(horizontal: true, vertical: false).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(tab == item ? .isSelected : [])
+                }
+                Spacer()
+            }.overlay(alignment: .bottom) { Rectangle().fill(Theme.line.opacity(0.6)).frame(height: 1).offset(y: 1) }
             Group {
                 switch tab {
                 case "Notes":
-                    TextEditor(text: binding(\.notes)).font(.system(size: 14)).foregroundStyle(Theme.ink)
+                    TextEditor(text: binding(\.notes)).font(.system(size: 15)).foregroundStyle(Theme.ink)
                         .accessibilityLabel("My meeting notes").scrollContentBackground(.hidden)
                         .overlay(alignment: .topLeading) {
                             if meeting.notes.isEmpty {
-                                Text("Write a few thoughts…").font(.system(size: 15)).foregroundStyle(Theme.muted.opacity(0.7))
+                                Text("Jot down what matters…").font(.system(size: 15)).foregroundStyle(Theme.muted.opacity(0.7))
                                     .padding(.top, 8).padding(.leading, 5).allowsHitTesting(false)
                             }
                         }
@@ -260,21 +277,18 @@ private struct MeetingDetail: View {
                 default: summary
                 }
             }
-            .padding(14)
+            .padding(.top, 2)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Theme.card))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line, lineWidth: 1))
             if !meetings.error.isEmpty {
                 Text(meetings.error).font(.system(size: 11)).foregroundStyle(Theme.warm).textSelection(.enabled)
             }
-            HStack {
+            Rectangle().fill(Theme.line).frame(height: 1)
+            HStack(spacing: 12) {
                 recordingControls
                 Spacer()
-                Button { showsChat = true } label: { Label("Ask", systemImage: "sparkle") }
-                    .buttonStyle(.plain).font(.system(size: 13)).foregroundStyle(Theme.muted)
-            }.padding(12)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Theme.card))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line, lineWidth: 1))
+                Button { showsChat = true } label: { Label("Ask this note", systemImage: "sparkle") }
+                    .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Theme.muted)
+            }.padding(.top, 2)
         }
         .padding(.horizontal, 30).padding(.bottom, 30)
         .foregroundStyle(Theme.ink)
@@ -310,8 +324,8 @@ private struct MeetingDetail: View {
         } else {
             Button { Task { await meetings.start(includeSystem: callAudio) } } label: {
                 Label(meeting.segments.isEmpty ? "Start recording" : "Record more", systemImage: "record.circle")
-                    .font(.system(size: 13, weight: .medium)).padding(.horizontal, 4).padding(.vertical, 4)
-            }.buttonStyle(PillButtonStyle())
+                    .font(.system(size: 12, weight: .medium))
+            }.buttonStyle(PillButtonStyle(compact: true))
                 .disabled(meetings.busy || meetings.aiBusy || dictation.busy)
                 .help(callAudio ? "Records your microphone and call audio. Let everyone know before recording." : "Records your microphone. Let everyone know before recording.")
         }
@@ -349,14 +363,12 @@ private struct MeetingDetail: View {
                         }
                     }
                     if meeting.segments.isEmpty {
-                        VStack(spacing: 12) {
-                            Image(systemName: "waveform").font(.system(size: 24, weight: .medium)).foregroundStyle(Theme.accent)
-                                .frame(width: 54, height: 54).background(RoundedRectangle(cornerRadius: 14).fill(Theme.chip))
-                            Text(active ? "Listening to your meeting…" : "Ready when you are").font(.system(size: 17, weight: .semibold))
-                            Text(active ? "Your transcript will appear here as people speak." : "Start recording and let Murmur take the notes.")
-                                .font(.system(size: 12)).foregroundStyle(Theme.muted)
-                            Label("Only on this Mac", systemImage: "lock").font(.system(size: 11)).foregroundStyle(Theme.muted)
-                        }.frame(maxWidth: .infinity).padding(.vertical, 48)
+                        VStack(alignment: .leading, spacing: 10) {
+                            Label(active ? "Listening to your meeting…" : "Your conversation, captured here", systemImage: "waveform")
+                                .font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.ink)
+                            Text(active ? "The transcript will appear as people speak." : "Start recording when you’re ready. You can keep writing in My notes.")
+                                .font(.system(size: 12)).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 24)
 
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
