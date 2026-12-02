@@ -29,6 +29,7 @@ final class MeetingAI: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
         }.sorted()
     }
     func generate(meeting: Meeting, model: String, question: String? = nil) async throws -> String {
+        guard meeting.hasContent else { throw DictationError.message("Record a transcript or write notes first.") }
         guard try await models().contains(model) else { throw DictationError.message("Select a downloaded local model. Cloud models are not supported.") }
         // Verify the actual model rather than trusting a name that may alias a cloud model.
         let show = try await request("show", body: ["model": model])

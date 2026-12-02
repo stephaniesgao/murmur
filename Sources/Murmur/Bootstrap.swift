@@ -182,6 +182,36 @@ private let launchLog = Logger(subsystem: "com.steph.murmur", category: "launch"
 }
 @main struct MurmurMain {
     @MainActor static func main() {
+        if let index = CommandLine.arguments.firstIndex(of: "--check-notetaker"), CommandLine.arguments.count > index + 1 {
+            let path = CommandLine.arguments[index + 1]
+            Task { @MainActor in
+                let directory = FileManager.default.temporaryDirectory.appendingPathComponent("murmur-check-" + UUID().uuidString)
+                do {
+                    let data = try Data(contentsOf: URL(fileURLWithPath: path))
+                    guard !data.isEmpty, data.count % 2 == 0 else { throw DictationError.message("Invalid PCM fixture") }
+                    let pcm: [Int16] = data.withUnsafeBytes { bytes in
+                        stride(from: 0, to: bytes.count, by: 2).map { Int16(littleEndian: bytes.loadUnaligned(fromByteOffset: $0, as: Int16.self)) }
+                    }
+                    let models = SpeechModelManager(); models.prepare()
+                    print("Loading local Whisper for the full notetaker check…")
+                    for _ in 0..<2400 {
+                        if models.isReady { break }
+                        if case .failed(let message) = models.state { throw DictationError.message(message) }
+                        try await Task.sleep(nanoseconds: 50_000_000)
+                    }
+                    let store = Store(directoryOverride: directory)
+                    let dictation = DictationController(store: store, models: models, monitorKeyboard: false)
+                    let meetings = MeetingController(dictation: dictation, directoryOverride: directory)
+                    print(try await meetings.checkFixtureWorkflow(samples: AudioSampleUtils.pcm16ToFloat(pcm)))
+                    print("Notetaker pipeline check passed. No microphone or system capture was opened.")
+                    try? FileManager.default.removeItem(at: directory); exit(0)
+                } catch {
+                    print("Notetaker check failed: \(error.localizedDescription)")
+                    try? FileManager.default.removeItem(at: directory); exit(1)
+                }
+            }
+            RunLoop.main.run(); return
+        }
         if let index = CommandLine.arguments.firstIndex(of: "--check-meeting-speech"), CommandLine.arguments.count > index + 1 {
             let path = CommandLine.arguments[index + 1]
             Task { @MainActor in

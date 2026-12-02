@@ -4,7 +4,7 @@ import Combine
 import MurmurCore
 
 @MainActor final class MeetingController: ObservableObject {
-    let calendar = MeetingCalendar()
+    lazy var calendar = MeetingCalendar()
     var openTranscriber: ((UUID) -> Void)?
     enum State { case idle, preparing, recording, paused, finishing }
     @Published private(set) var meetings: [Meeting] = []
@@ -38,9 +38,9 @@ import MurmurCore
     private var languageSession = MeetingLanguageSession()
     var busy: Bool { state != .idle }
     var selected: Meeting? { meetings.first { $0.id == selectedID } }
-    init(dictation: DictationController) {
+    init(dictation: DictationController, directoryOverride: URL? = nil) {
         self.dictation = dictation
-        let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Murmur")
+        let directory = directoryOverride ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Murmur")
         archive = MeetingArchive(directory: directory)
         do { meetings = try archive.load() } catch { self.error = "Could not load meetings: \(error.localizedDescription)" }
         selectedID = meetings.first?.id
@@ -210,6 +210,57 @@ import MurmurCore
             if let id = completed, let meeting = meetings.first(where: { $0.id == id }), meeting.summary.isEmpty,
                !meeting.segments.isEmpty, !model.isEmpty { generate(id) }
         }
+    }
+    /// Offline diagnostic: feed PCM through the real queue and lifecycle, with no devices opened.
+    /// The command-line caller supplies an isolated temporary archive.
+    func checkFixtureWorkflow(samples: [Float]) async throws -> String {
+        guard !samples.isEmpty, dictation.models.isReady else { throw DictationError.message("Whisper fixture/model unavailable") }
+        func require(_ condition: Bool, _ message: String) throws {
+            if !condition { throw DictationError.message(message) }
+        }
+        create()
+        guard let id = selectedID else { throw DictationError.message("Could not create test note") }
+        edit(id) { $0.title = "Synthetic meeting test"; $0.notes = "Ask about the budget."; $0.language = "en" }
+        activeID = id; token = UUID(); languageSession = MeetingLanguageSession(language: "en")
+        state = .recording; began = Date(); systemSamples = []; systemOffset = 10
+        enqueue(samples, source: .microphone, offset: 0)
+        receiveSystem(samples)
+        enqueue([Float](repeating: 0, count: 160_000), source: .microphone, offset: 30)
+        await pause()
+        try require(state == .paused && activeID == id, "Pause did not preserve the active note")
+        try require(error.isEmpty, error)
+        try require(selected?.segments.contains(where: { $0.source == .microphone }) == true, "Microphone fixture missing")
+        try require(selected?.segments.contains(where: { $0.source == .system }) == true, "Call-audio fixture missing")
+        print("PASS: create, both audio sources, silence rejection, queued drain, pause")
+        // Simulate resuming the input stream, without requesting any capture permissions.
+        state = .recording; began = Date(); previousDuration = 20
+        enqueue(samples, source: .microphone, offset: 20)
+        await stop()
+        try require(state == .idle && activeID == nil, "Stop did not finish the test note")
+        try require(error.isEmpty, error)
+        let reloaded = try archive.load().first { $0.id == id }
+        try require(reloaded?.notes == "Ask about the budget.", "Typed notes were not preserved")
+        try require(reloaded?.segments.count == 3, "Expected three speech chunks and no silent chunk")
+        try require(reloaded?.segments.allSatisfy { $0.text.lowercased().contains("friday") && $0.text.lowercased().contains("alex") } == true, "Speech content/language changed between chunks")
+        try require(reloaded?.transcript.contains("[00:20]") == true, "Transcript ordering/timestamps missing")
+        print("PASS: resumed input, stop, transcript ordering, archive reload, typed notes")
+        await refreshModels()
+        try require(!model.isEmpty, aiStatus)
+        var rejectedEmpty = false
+        do { _ = try await ai.generate(meeting: Meeting(), model: model) }
+        catch { rejectedEmpty = error.localizedDescription == "Record a transcript or write notes first." }
+        try require(rejectedEmpty, "Empty meeting was allowed to generate a summary")
+        print("PASS: empty note summary rejected before contacting the model")
+        if aiBusy { await aiTask?.value }
+        if selected?.summary.isEmpty != false { generate(id); await aiTask?.value }
+        try require(error.isEmpty, error)
+        try require(selected?.summary.lowercased().contains("friday") == true, "Summary lost the launch date")
+        generate(id, question: "Who sends the checklist?"); await aiTask?.value
+        try require(error.isEmpty, error)
+        try require(selected?.messages.last?.answer.lowercased().contains("alex") == true, "Meeting question missed the owner")
+        let saved = try archive.load().first { $0.id == id }
+        try require(saved?.summary.isEmpty == false && saved?.messages.count == 1, "Summary/question were not saved")
+        return "PASS: local summary, question answer and persisted results using " + model
     }
     func refreshModels() async {
         do {

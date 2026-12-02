@@ -384,7 +384,7 @@ private struct MeetingDetail: View {
                 Spacer()
                 Button(meeting.summary.isEmpty ? "Generate" : "Regenerate") {
                     if meeting.summary.isEmpty { meetings.generate(id) } else { confirmsRegenerate = true }
-                }.buttonStyle(PillButtonStyle(compact: true)).disabled(meetings.aiBusy || meetings.busy || meetings.model.isEmpty)
+                }.buttonStyle(PillButtonStyle(compact: true)).disabled(!meeting.hasContent || meetings.aiBusy || meetings.busy || meetings.model.isEmpty)
             }
             if meetings.aiBusy { aiProgress }
             if meetings.model.isEmpty { Text("Open Local AI to set up a model for summaries.").font(.caption).foregroundStyle(Theme.muted) }
@@ -409,7 +409,7 @@ private struct MeetingDetail: View {
             if meetings.aiBusy { aiProgress }
             HStack {
                 TextField("Ask this meeting…", text: $question).textFieldStyle(.roundedBorder).onSubmit(ask)
-                Button("Ask", action: ask).disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || meetings.aiBusy || meetings.busy || meetings.model.isEmpty)
+                Button("Ask", action: ask).disabled(question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !meeting.hasContent || meetings.aiBusy || meetings.busy || meetings.model.isEmpty)
             }
             if meetings.model.isEmpty { Text("Open Local AI to set up meeting questions.").font(.caption).foregroundStyle(Theme.muted) }
         }

@@ -170,6 +170,16 @@ final class MeetingLanguageTests: XCTestCase {
 }
 
 final class MeetingTests: XCTestCase {
+    func testEmptyMeetingIsNotSummaryEvidence() {
+        var meeting = Meeting(); meeting.title = "A title"; meeting.summary = "An old summary"
+        meeting.notes = " \n"
+        meeting.segments = [MeetingSegment(start: 0, source: .imported, text: " \n")]
+        XCTAssertFalse(meeting.hasContent)
+        meeting.notes = "Ask about budget"; XCTAssertTrue(meeting.hasContent)
+        meeting.notes = ""; meeting.segments = [MeetingSegment(start: 0, source: .microphone, text: "Launch Friday")]
+        XCTAssertTrue(meeting.hasContent)
+    }
+
     func testArchivePreservesSeparateNotesAndTranscript() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -472,6 +482,7 @@ final class AudioProcessingTests: XCTestCase {
         print("Check: MeetingLanguageTests.testEnglishDoesNotFollowChunkGuesses"); MeetingLanguageTests().testEnglishDoesNotFollowChunkGuesses()
         print("Check: MeetingLanguageTests.testAutoLocksAcrossChunksAndIgnoresSilence"); MeetingLanguageTests().testAutoLocksAcrossChunksAndIgnoresSilence()
         print("Check: MeetingLanguageTests.testLanguageArchiveCompatibility"); try MeetingLanguageTests().testLanguageArchiveCompatibility()
+        print("Check: MeetingTests.testEmptyMeetingIsNotSummaryEvidence"); MeetingTests().testEmptyMeetingIsNotSummaryEvidence()
         print("Check: MeetingTests.testArchivePreservesSeparateNotesAndTranscript"); try MeetingTests().testArchivePreservesSeparateNotesAndTranscript()
         print("Check: MeetingTests.testCorruptMeetingsCannotBeOverwritten"); try MeetingTests().testCorruptMeetingsCannotBeOverwritten()
         print("Check: MeetingTests.testTranscriptChronologyAndSources"); MeetingTests().testTranscriptChronologyAndSources()
@@ -490,7 +501,7 @@ final class AudioProcessingTests: XCTestCase {
         print("Check: AudioProcessingTests.testChunkPlannerIgnoresShortRecordings"); AudioProcessingTests().testChunkPlannerIgnoresShortRecordings()
         print("Check: AudioProcessingTests.testChunkPlannerSplitsOnPause"); AudioProcessingTests().testChunkPlannerSplitsOnPause()
         print("Check: AudioProcessingTests.testChunkPlannerSplitsContinuousSpeechAtMaxLength"); AudioProcessingTests().testChunkPlannerSplitsContinuousSpeechAtMaxLength()
- print("98 checks, \(failureCount) failures")
+ print("99 checks, \(failureCount) failures")
  if failureCount > 0 { exit(1) }
  }
 }

@@ -10,8 +10,8 @@ import MurmurCore
     @Published private(set) var notesError = ""
     private let directory: URL
     private let noteArchive: NoteArchive
-    init() {
-        directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Murmur", isDirectory: true)
+    init(directoryOverride: URL? = nil) {
+        directory = directoryOverride ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Murmur", isDirectory: true)
         noteArchive = NoteArchive(directory: directory)
         let config = directory.appendingPathComponent("settings.json")
         var loaded = (try? JSONDecoder().decode(DictationSettings.self, from: Data(contentsOf: config))) ?? DictationSettings()
@@ -20,7 +20,7 @@ import MurmurCore
         if settings.keepHistory { history = (try? JSONDecoder().decode([HistoryEntry].self, from: Data(contentsOf: directory.appendingPathComponent("history.json")))) ?? [] }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         // Remove leftovers from interrupted prior recordings before any new capture starts.
-        AudioRecorder.removeStaleAudio()
+        if directoryOverride == nil { AudioRecorder.removeStaleAudio() }
         if settings.keepHistory { pruneHistory() } else { clearHistory() }
         do { notes = try noteArchive.load() }
         catch { notesError = "Could not open local notes: \(error.localizedDescription)" }

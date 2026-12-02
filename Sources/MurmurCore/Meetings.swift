@@ -46,6 +46,10 @@ public struct Meeting: Codable, Equatable, Identifiable, Sendable {
     public var language: String?
     public var duration: Double = 0
     public init() {}
+    public var hasContent: Bool {
+        !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+        segments.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
     public var transcript: String {
         segments.sorted { $0.start < $1.start }.map { "[\($0.timestamp)] \($0.source.label): \($0.text)" }.joined(separator: "\n\n")
     }

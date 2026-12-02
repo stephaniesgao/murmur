@@ -60,7 +60,7 @@ struct UsageStats: Equatable {
     /// Recordings stop on their own after 10 minutes.
     private static let maximumRecording: UInt64 = 600
 
-    init(store: Store, models: SpeechModelManager) {
+    init(store: Store, models: SpeechModelManager, monitorKeyboard: Bool = true) {
         self.store = store
         self.models = models
         keyboard.onAction = { [weak self] action in
@@ -80,7 +80,9 @@ struct UsageStats: Equatable {
             previousSettings = settings
             if changedCapture && (self.phase == .recording || self.phase == .preparing) { dictationLog.notice("Cancel: settings changed"); self.cancel() }
         }
-        keyboard.settings = store.settings; keyboard.start()
+        keyboard.settings = store.settings
+        guard monitorKeyboard else { return }
+        keyboard.start()
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
             workspaceTokens.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in await self?.meetings.stop(); self?.cancel() } })

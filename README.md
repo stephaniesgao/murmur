@@ -145,3 +145,11 @@ Apple references: [on-device support](https://developer.apple.com/documentation/
 ## License
 
 MIT. See [LICENSE](LICENSE). Murmur uses [WhisperKit](https://github.com/argmaxinc/WhisperKit) (MIT) and OpenAI Whisper models (MIT), downloaded separately at first run.
+
+The full synthetic notetaker check runs through the meeting queue, both input-source paths, pause/stop, disk reload, local summaries and questions in a temporary archive. It does not open capture devices or change saved notes:
+
+```sh
+.build/release/Murmur --check-notetaker /absolute/path/to/16khz-mono-signed16le.pcm
+```
+
+This validates the processing pipeline; microphone and ScreenCaptureKit capture still require a live device/call test.
